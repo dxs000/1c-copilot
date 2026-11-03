@@ -5,7 +5,9 @@
 
 Методы появляются по шагам; сейчас:
   GET /health — что видит ядро: настройки AI Studio, база поиска (фрагменты с эмбеддингами), PostgreSQL,
-               платформа 1С.
+               платформа 1С; checks.cloud — итог последней проверки облака (если она уже была).
+  GET /health/cloud?refresh=1 — проверка доступа к Yandex Cloud тем же ключом (эмбеддинги, модель агента, Search API)
+               с диагнозом и подсказками (cloudcheck.py); результат кэшируется на 5 минут.
   POST /ask  — вопрос агенту: ответ, найденные фрагменты-источники, шаги агента. Формат ответа совпадает
                с /api/ask веб-части, чтобы веб проксировал запрос без изменений интерфейса. Плюс intent — тип
                сообщения (вопрос, проблема, сводка, документ, знание) и issue_draft — черновик обращения, если
@@ -75,6 +77,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from copilot1c import __version__
+from copilot1c.cloudcheck import cached_check, last_summary
 from copilot1c.config import Settings, get_settings
 
 
@@ -214,6 +217,18 @@ def search_sources(s: Settings, question: str, k: int = 8) -> list[dict[str, Any
         out.append({"n": i, "label": source_label(attrs, h.get("text", "")), "doc_type": attrs.get("doc_type", ""),
                     "date": attrs.get("date", ""), "text": h.get("text", "")})
     return out
+
+
+def ask_error(s: Settings, stage: str, exc: BaseException) -> str:
+    """Текст ошибки /ask: на каком шаге отказало и почему. Начало прежнее — веб и журналы его узнают."""
+    import logging
+
+    from copilot1c.cloudcheck import describe_error
+
+    where = {"search": f"поиск по базе (эмбеддинг вопроса, {s.embedding_query})",
+             "agent": f"ответ агента (модель {s.model_orchestrator})"}.get(stage, stage)
+    logging.getLogger("copilot1c.ask").warning("отказ на шаге «%s»: %s", where, exc)
+    return f"Ошибка поиска или Yandex AI Studio — {where}: {describe_error(exc)}"
 
 
 def run_question(s: Settings, question: str, attached: str = "", search_query: str | None = None,
@@ -424,7 +439,14 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         report = health_report(s)
         report["checks"]["materials_worker"] = {"ok": worker.running, "busy": worker.busy, "optional": True}
         report["checks"]["timer"] = {"ok": timer.running, "fired": timer.fired, "optional": True}
+        cloud = last_summary()
+        if cloud is not None:  # проверка стоит токенов — /health её не запускает, только показывает последнюю
+            report["checks"]["cloud"] = cloud
         return report
+
+    @app.get("/health/cloud")
+    def health_cloud(refresh: bool = False, all_models: bool = False) -> dict[str, Any]:
+        return cached_check(s, refresh=refresh, all_models=all_models).to_dict()
 
     @app.post("/ask")
     def ask(req: AskRequest) -> dict[str, Any]:
@@ -434,12 +456,15 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         question = req.question.strip()
         t0 = time.monotonic()
         kind = classify_message(s, question)
+        # Клиенту причина текстом и шаг, на котором отказало облако, а не 500 без объяснения
         try:
             sources = search_sources(s, question)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, ask_error(s, "search", exc)) from exc
+        try:
             result = run_question(s, question)
-        except Exception as exc:  # noqa: BLE001 — клиенту причина текстом, а не 500 без объяснения
-            raise HTTPException(502, f"Ошибка поиска или Yandex AI Studio: {type(exc).__name__}: {str(exc)[:300]}") \
-                from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, ask_error(s, "agent", exc)) from exc
         return {"answer": result.answer, "sources": sources, "seconds": round(time.monotonic() - t0, 1),
                 "steps": result.steps, "tools": [t.get("tool", "") for t in result.trace], **kind,
                 "web_sources": getattr(result, "web_sources", []), "escalation": getattr(result, "escalation", None),
@@ -519,10 +544,12 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
             task = f"{INTAKE_TASK}\n\nРазбор приложенного:\n{agent_block(intake)}"
         try:
             sources = search_sources(s, search_query or question)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, ask_error(s, "search", exc)) from exc
+        try:
             result = run_question(s, question, attached, search_query, task)
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(502, f"Ошибка поиска или Yandex AI Studio: {type(exc).__name__}: {str(exc)[:300]}") \
-                from exc
+            raise HTTPException(502, ask_error(s, "agent", exc)) from exc
         return {"answer": result.answer, "sources": sources, "seconds": round(time.monotonic() - t0, 1),
                 "steps": result.steps, "tools": [t.get("tool", "") for t in result.trace], **kind,
                 "attachments": [it.out() for it in items], "intake": intake, "triage": triage_res,

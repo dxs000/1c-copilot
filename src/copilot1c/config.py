@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     yc_folder_id: str = ""
     yc_api_key: str = ""
     ai_base_url: str = "https://ai.api.cloud.yandex.net/v1"
+    # Как передавать ключ в OpenAI-совместимый API: bearer (как SDK openai: «Bearer <ключ>») | api-key
+    # («Api-Key <ключ>», как в нативном API). Что принимает облако — показывает copilot1c check-cloud.
+    ai_auth: str = "bearer"
 
     # Имена моделей без префикса gpt://<folder>/ — префикс добавляет model_uri()
     model_orchestrator: str = "gpt-oss-120b/latest"
@@ -82,6 +85,15 @@ class Settings(BaseSettings):
 
     # Префиксы доработок интегратора: по ним отделяются нетиповые объекты
     custom_prefixes: tuple[str, ...] = ("КС_", "(КС)")
+
+    @field_validator("ai_auth", mode="before")
+    @classmethod
+    def _auth_scheme(cls, v):
+        v = str(v or "bearer").strip().lower().replace("_", "-")
+        v = {"apikey": "api-key", "api": "api-key"}.get(v, v)
+        if v not in ("bearer", "api-key"):
+            raise ValueError("COPILOT_AI_AUTH: bearer или api-key")
+        return v
 
     @field_validator("analysts", "internal_domains", "analyst_emails", "web_blocked_terms", mode="before")
     @classmethod

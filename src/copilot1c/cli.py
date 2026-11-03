@@ -401,6 +401,31 @@ def weather_cmd(city: str = typer.Argument(..., help="Город, как в «С
     typer.echo("\nИтог: " + (w["text"] if w.get("ok") else f"не удалось — {w.get('reason')}"))
 
 
+@app.command("check-cloud")
+def check_cloud_cmd(json_out: bool = typer.Option(False, "--json", help="Отчёт JSON-ом (без ключа)"),
+                    all_models: bool = typer.Option(False, "--all-models", help="Проверить все модели из .env"),
+                    search: bool = typer.Option(True, help="Проверять Search API (веб-поиск, погода)")):
+    """Проверить доступ к Yandex Cloud тем же ключом, что у ядра: эмбеддинги, модели, Search API — и что делать."""
+    from copilot1c.cloudcheck import run_checks
+
+    s = get_settings()
+    rep = run_checks(s, all_models=all_models, search=None if search else False)
+    if json_out:
+        typer.echo(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
+        raise typer.Exit(0 if rep.ok else 1)
+    typer.echo(f"Каталог {rep.folder or '—'} · ключ {rep.key} · {rep.base_url} · схема ключа {rep.auth}\n")
+    for p in rep.probes:
+        typer.echo(p.line())
+    typer.echo("\nВывод:")
+    for line in rep.diagnosis:
+        typer.echo(f"  {line}")
+    if rep.actions:
+        typer.echo("\nЧто сделать:")
+        for i, line in enumerate(rep.actions, 1):
+            typer.echo(f"  {i}. {line}")
+    raise typer.Exit(0 if rep.ok else 1)
+
+
 @app.command("eval")
 def eval_cmd(golden: Path = typer.Argument(..., help="JSON с эталонными вопросами (см. tests/eval/example.json)"),
              answers: bool = typer.Option(False, help="Проверять и ответы агента (дольше и дороже)"),

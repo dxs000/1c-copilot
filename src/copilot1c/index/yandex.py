@@ -18,16 +18,19 @@ from copilot1c.config import Settings, get_settings
 
 
 @lru_cache
-def _client(api_key: str, base_url: str, folder_id: str) -> OpenAI:
-    # SDK сам повторяет 429/5xx с экспоненциальной паузой; квоты AI Studio невысокие — повторов больше умолчания
-    return OpenAI(api_key=api_key, base_url=base_url, project=folder_id, max_retries=6, timeout=120)
+def _client(api_key: str, base_url: str, folder_id: str, auth: str = "bearer") -> OpenAI:
+    # SDK сам повторяет 429/5xx с экспоненциальной паузой; квоты AI Studio невысокие — повторов больше умолчания.
+    # auth=api-key: заголовок «Api-Key <ключ>» вместо «Bearer <ключ>» (COPILOT_AI_AUTH, см. check-cloud)
+    headers = {"Authorization": f"Api-Key {api_key}"} if auth == "api-key" else None
+    return OpenAI(api_key=api_key, base_url=base_url, project=folder_id, max_retries=6, timeout=120,
+                  default_headers=headers)
 
 
 def client(settings: Settings | None = None) -> OpenAI:
     s = settings or get_settings()
     if not s.yc_api_key or not s.yc_folder_id:
         raise RuntimeError("Задайте COPILOT_YC_API_KEY и COPILOT_YC_FOLDER_ID (см. .env.example)")
-    return _client(s.yc_api_key, s.ai_base_url, s.yc_folder_id)
+    return _client(s.yc_api_key, s.ai_base_url, s.yc_folder_id, s.ai_auth)
 
 
 def embed(texts: Sequence[str], *, query: bool = False, settings: Settings | None = None) -> list[list[float]]:
