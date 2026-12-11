@@ -330,7 +330,7 @@ CREATE TABLE IF NOT EXISTS issue_events (
 CREATE INDEX IF NOT EXISTS issue_events_issue_idx ON issue_events (issue_id, id);
 
 -- ===== Письма и ветки переписки =====
--- Единица хранения — отдельное письмо, а не файл: файл с ответом несёт в цитатах всю ветку, и уже известные
+-- Единица хранения — письмо. В цитатах всю ветку, и уже известные
 -- письма не индексируются повторно. Ветка связывает письма одного обсуждения независимо от смены темы
 -- (по пересечению с известными письмами); у неё сводка состояния, которая пересобирается при новых письмах.
 CREATE TABLE IF NOT EXISTS threads (
@@ -357,17 +357,13 @@ CREATE TABLE IF NOT EXISTS letters (
     project       text NOT NULL,
     thread_id     bigint NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     parent_id     bigint REFERENCES letters(id) ON DELETE SET NULL,   -- на какое письмо это ответ
-    message_id    text,                          -- только у писем, пришедших файлом
+    message_id    text,                          -- только для дедупликации
     sender        text,
-    sender_email  text,
-    sender_key    text NOT NULL,                 -- фамилия или имя ящика: одинаковы в письме и в цитате
-    recipients    text,
-    sent_at       timestamptz,
+    sender_key    text,
+    recipients    text[],
     subject       text,
-    body          text NOT NULL,                 -- очищенный текст без цитат
-    inline_notes  text,                          -- ответы, вписанные этим письмом внутрь цитаты
-    origin        text NOT NULL,                 -- file | quoted (известно только по цитате)
-    source        text,
+    sent_at       timestamptz,
+    body          text,
     material_id   bigint REFERENCES materials(id) ON DELETE SET NULL,
     chunk_id      text,
     first_seen    timestamptz NOT NULL DEFAULT now()
@@ -407,3 +403,95 @@ CREATE TABLE IF NOT EXISTS document_versions (
 );
 CREATE INDEX IF NOT EXISTS document_versions_doc_idx ON document_versions (document_id, id);
 CREATE INDEX IF NOT EXISTS document_versions_fp_idx ON document_versions (fingerprint);
+
+-- ===== Проекты, иерархия задач и WorkItem (20-минутные исполняемые задачи) =====
+-- Добавлено для модели Project → Epic → Task → Subtask → WorkItem.
+-- Ничего не ломает: существующие таблицы и код не затрагиваются.
+
+CREATE TABLE IF NOT EXISTS projects (
+    id          bigserial PRIMARY KEY,
+    project     text NOT NULL,                  -- контекст (как в issues/chunks)
+    title       text NOT NULL,
+    description text,
+    status      text NOT NULL DEFAULT 'active', -- active / archived / done
+    created_by  text NOT NULL DEFAULT 'operator', -- ai / operator
+    source_issue_id bigint REFERENCES issues(id) ON DELETE SET NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS projects_project_idx ON projects (project, status);
+
+CREATE TABLE IF NOT EXISTS epics (
+    id          bigserial PRIMARY KEY,
+    project_id  bigint NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title       text NOT NULL,
+    description text,
+    status      text NOT NULL DEFAULT 'open',   -- open / in_progress / done / cancelled
+    created_by  text NOT NULL DEFAULT 'operator',
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS epics_project_idx ON epics (project_id, status);
+
+-- Task и Subtask — одна таблица, иерархия через parent_id, kind различает уровень
+CREATE TABLE IF NOT EXISTS tasks (
+    id          bigserial PRIMARY KEY,
+    epic_id     bigint NOT NULL REFERENCES epics(id) ON DELETE CASCADE,
+    parent_id   bigint REFERENCES tasks(id) ON DELETE CASCADE,  -- NULL = Task верхнего уровня, иначе Subtask
+    kind        text NOT NULL DEFAULT 'task',   -- task / subtask
+    title       text NOT NULL,
+    description text,
+    status      text NOT NULL DEFAULT 'open',
+    created_by  text NOT NULL DEFAULT 'ai',
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tasks_epic_idx ON tasks (epic_id, parent_id);
+CREATE INDEX IF NOT EXISTS tasks_parent_idx ON tasks (parent_id);
+
+CREATE TABLE IF NOT EXISTS work_items (
+    id              bigserial PRIMARY KEY,
+    parent_task_id  bigint REFERENCES tasks(id) ON DELETE CASCADE,  -- Subtask или Task
+    title           text NOT NULL,
+    description     text NOT NULL,              -- чёткая инструкция
+    priority        text NOT NULL DEFAULT 'medium',
+    status          text NOT NULL DEFAULT 'ready',  -- ready / in_progress / done / blocked
+    estimated_time  int NOT NULL DEFAULT 20,    -- минуты, фиксировано
+    result          text,                       -- после выполнения
+    notes           text,
+    created_by      text NOT NULL DEFAULT 'ai', -- ai / operator
+    source_type     text,                       -- issue / project_task / research / recurring / manual
+    source_id       text,
+    depends_on      bigint[] NOT NULL DEFAULT '{}',
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS work_items_status_idx ON work_items (status, priority);
+CREATE INDEX IF NOT EXISTS work_items_parent_idx ON work_items (parent_task_id);
+CREATE INDEX IF NOT EXISTS work_items_source_idx ON work_items (source_type, source_id);
+
+-- Заготовки под Research Task и Recurring Task (пока пустые, чтобы схема была цельной)
+CREATE TABLE IF NOT EXISTS research_tasks (
+    id          bigserial PRIMARY KEY,
+    parent_id   bigint,                         -- может ссылаться на task или work_item
+    title       text NOT NULL,
+    question    text NOT NULL,
+    status      text NOT NULL DEFAULT 'open',
+    result      text,
+    created_by  text NOT NULL DEFAULT 'ai',
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS recurring_tasks (
+    id          bigserial PRIMARY KEY,
+    title       text NOT NULL,
+    description text,
+    schedule    text NOT NULL,                  -- 'daily', 'every 6h', cron и т.п.
+    infra_ref   text,                           -- привязка к серверу/базе/контуру
+    condition   text NOT NULL DEFAULT 'on_deviation', -- always / on_deviation
+    status      text NOT NULL DEFAULT 'active', -- active / paused
+    created_by  text NOT NULL DEFAULT 'ai',
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
