@@ -1,7 +1,7 @@
 """Минимальные функции для проектов, Epic, Task/Subtask, WorkItem,
 Research Task и Recurring Task.
 
-Только создание и список. Без агента, API и веба.
+Создание, список и базовые обновления WorkItem. Без агента, API и веба.
 Использует открытое подключение psycopg (например, GraphStore.conn).
 """
 
@@ -156,6 +156,47 @@ def list_work_items(conn, status: str | None = None, priority: str | None = None
         rows = cur.fetchall()
     conn.commit()
     return [dict(r) for r in rows]
+
+
+def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, Any] | None:
+    """Сменить статус WorkItem. Возвращает обновлённую строку или None, если не найден."""
+    allowed = {"ready", "in_progress", "done", "blocked"}
+    if status not in allowed:
+        raise ValueError(f"Недопустимый статус: {status}. Допустимо: {', '.join(sorted(allowed))}")
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """UPDATE work_items SET status = %s, updated_at = now()
+               WHERE id = %s RETURNING *""",
+            (status, work_item_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
+
+
+def set_work_item_result(conn, work_item_id: int, result: str | None = None,
+                         notes: str | None = None) -> dict[str, Any] | None:
+    """Записать result и/или notes у WorkItem. Возвращает обновлённую строку или None."""
+    sets = []
+    params: list[Any] = []
+    if result is not None:
+        sets.append("result = %s")
+        params.append(result)
+    if notes is not None:
+        sets.append("notes = %s")
+        params.append(notes)
+    if not sets:
+        raise ValueError("Нужно указать result и/или notes")
+    sets.append("updated_at = now()")
+    params.append(work_item_id)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"UPDATE work_items SET {', '.join(sets)} WHERE id = %s RETURNING *",
+            params,
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
 
 
 def create_research_task(conn, title: str, question: str, parent_id: int | None = None,
