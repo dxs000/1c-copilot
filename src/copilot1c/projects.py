@@ -1,4 +1,4 @@
-"""Минимальные функции для проектов и WorkItem.
+"""Минимальные функции для проектов, Epic, Task/Subtask и WorkItem.
 
 Только создание и список. Без агента, API и веба.
 Использует открытое подключение psycopg (например, GraphStore.conn).
@@ -36,6 +36,82 @@ def list_projects(conn, project: str, status: str | None = None, limit: int = 10
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"SELECT * FROM projects WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def create_epic(conn, project_id: int, title: str, description: str | None = None,
+                created_by: str = "operator") -> dict[str, Any]:
+    """Создать Epic."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO epics (project_id, title, description, created_by)
+               VALUES (%s, %s, %s, %s) RETURNING *""",
+            (project_id, title, description, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_epics(conn, project_id: int, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список Epic проекта."""
+    where = ["project_id = %s"]
+    params: list[Any] = [project_id]
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM epics WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def create_task(conn, epic_id: int, title: str, description: str | None = None,
+                parent_id: int | None = None, kind: str = "task",
+                created_by: str = "ai") -> dict[str, Any]:
+    """Создать Task или Subtask.
+
+    parent_id=None и kind='task' — задача верхнего уровня.
+    parent_id=задан и kind='subtask' — подзадача.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO tasks (epic_id, parent_id, kind, title, description, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+            (epic_id, parent_id, kind, title, description, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_tasks(conn, epic_id: int | None = None, parent_id: int | None = None,
+               kind: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    """Список Task/Subtask."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if epic_id is not None:
+        where.append("epic_id = %s")
+        params.append(epic_id)
+    if parent_id is not None:
+        where.append("parent_id = %s")
+        params.append(parent_id)
+    if kind:
+        where.append("kind = %s")
+        params.append(kind)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM tasks WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
             params,
         )
         rows = cur.fetchall()
