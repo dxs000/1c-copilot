@@ -1,1 +1,343 @@
-PLACEHOLDER
+"""Минимальные функции для проектов, Epic, Task/Subtask, WorkItem,
+Research Task и Recurring Task.
+
+Создание, список, получение по id и базовые обновления.
+Без агента, API и веба. Использует открытое подключение psycopg.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from psycopg.rows import dict_row
+
+
+def _get(conn, table: str, id_: int) -> dict[str, Any] | None:
+    """Общий get по id."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"SELECT * FROM {table} WHERE id = %s", (id_,))
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
+
+
+def create_project(conn, project: str, title: str, description: str | None = None,
+                   created_by: str = "operator", source_issue_id: int | None = None) -> dict[str, Any]:
+    """Создать проект. Возвращает созданную строку."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO projects (project, title, description, created_by, source_issue_id)
+               VALUES (%s, %s, %s, %s, %s) RETURNING *""",
+            (project, title, description, created_by, source_issue_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_projects(conn, project: str, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список проектов."""
+    where = ["project = %s"]
+    params: list[Any] = [project]
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM projects WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def get_project(conn, project_id: int) -> dict[str, Any] | None:
+    return _get(conn, "projects", project_id)
+
+
+def create_epic(conn, project_id: int, title: str, description: str | None = None,
+                created_by: str = "operator") -> dict[str, Any]:
+    """Создать Epic."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO epics (project_id, title, description, created_by)
+               VALUES (%s, %s, %s, %s) RETURNING *""",
+            (project_id, title, description, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_epics(conn, project_id: int, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список Epic проекта."""
+    where = ["project_id = %s"]
+    params: list[Any] = [project_id]
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM epics WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def get_epic(conn, epic_id: int) -> dict[str, Any] | None:
+    return _get(conn, "epics", epic_id)
+
+
+def create_task(conn, epic_id: int, title: str, description: str | None = None,
+                parent_id: int | None = None, kind: str = "task",
+                created_by: str = "ai") -> dict[str, Any]:
+    """Создать Task или Subtask.
+
+    parent_id=None и kind='task' — задача верхнего уровня.
+    parent_id=задан и kind='subtask' — подзадача.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO tasks (epic_id, parent_id, kind, title, description, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+            (epic_id, parent_id, kind, title, description, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_tasks(conn, epic_id: int | None = None, parent_id: int | None = None,
+               kind: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    """Список Task/Subtask."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if epic_id is not None:
+        where.append("epic_id = %s")
+        params.append(epic_id)
+    if parent_id is not None:
+        where.append("parent_id = %s")
+        params.append(parent_id)
+    if kind:
+        where.append("kind = %s")
+        params.append(kind)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM tasks WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def get_task(conn, task_id: int) -> dict[str, Any] | None:
+    return _get(conn, "tasks", task_id)
+
+
+def create_work_item(conn, title: str, description: str, parent_task_id: int | None = None,
+                     priority: str = "medium", created_by: str = "ai",
+                     source_type: str | None = None, source_id: str | None = None) -> dict[str, Any]:
+    """Создать WorkItem. estimated_time фиксировано в схеме (20)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO work_items
+               (parent_task_id, title, description, priority, created_by, source_type, source_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+            (parent_task_id, title, description, priority, created_by, source_type, source_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_work_items(conn, status: str | None = None, priority: str | None = None,
+                    limit: int = 200) -> list[dict[str, Any]]:
+    """Список WorkItem (общая очередь)."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    if priority:
+        where.append("priority = %s")
+        params.append(priority)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM work_items WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def get_work_item(conn, work_item_id: int) -> dict[str, Any] | None:
+    return _get(conn, "work_items", work_item_id)
+
+
+def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, Any] | None:
+    """Сменить статус WorkItem. Возвращает обновлённую строку или None, если не найден."""
+    allowed = {"ready", "in_progress", "done", "blocked"}
+    if status not in allowed:
+        raise ValueError(f"Недопустимый статус: {status}. Допустимо: {', '.join(sorted(allowed))}")
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """UPDATE work_items SET status = %s, updated_at = now()
+               WHERE id = %s RETURNING *""",
+            (status, work_item_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
+
+
+def set_work_item_result(conn, work_item_id: int, result: str | None = None,
+                         notes: str | None = None) -> dict[str, Any] | None:
+    """Записать result и/или notes у WorkItem. Возвращает обновлённую строку или None."""
+    sets = []
+    params: list[Any] = []
+    if result is not None:
+        sets.append("result = %s")
+        params.append(result)
+    if notes is not None:
+        sets.append("notes = %s")
+        params.append(notes)
+    if not sets:
+        raise ValueError("Нужно указать result и/или notes")
+    sets.append("updated_at = now()")
+    params.append(work_item_id)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"UPDATE work_items SET {', '.join(sets)} WHERE id = %s RETURNING *",
+            params,
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
+
+
+def create_research_task(conn, title: str, question: str, parent_id: int | None = None,
+                         created_by: str = "ai") -> dict[str, Any]:
+    """Создать Research Task."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO research_tasks (parent_id, title, question, created_by)
+               VALUES (%s, %s, %s, %s) RETURNING *""",
+            (parent_id, title, question, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_research_tasks(conn, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список Research Task."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM research_tasks WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def get_research_task(conn, research_task_id: int) -> dict[str, Any] | None:
+    return _get(conn, "research_tasks", research_task_id)
+
+
+def update_research_task_status(conn, research_task_id: int, status: str) -> dict[str, Any] | None:
+    """Сменить статус Research Task."""
+    allowed = {"open", "in_progress", "done", "blocked"}
+    if status not in allowed:
+        raise ValueError(f"Недопустимый статус: {status}. Допустимо: {', '.join(sorted(allowed))}")
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """UPDATE research_tasks SET status = %s, updated_at = now()
+               WHERE id = %s RETURNING *""",
+            (status, research_task_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
+
+
+def set_research_task_result(conn, research_task_id: int, result: str) -> dict[str, Any] | None:
+    """Записать result у Research Task. Возвращает обновлённую строку или None."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """UPDATE research_tasks SET result = %s, updated_at = now()
+               WHERE id = %s RETURNING *""",
+            (result, research_task_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
+
+
+def create_recurring_task(conn, title: str, schedule: str, description: str | None = None,
+                          infra_ref: str | None = None, condition: str = "on_deviation",
+                          created_by: str = "ai") -> dict[str, Any]:
+    """Создать Recurring Task."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO recurring_tasks
+               (title, description, schedule, infra_ref, condition, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+            (title, description, schedule, infra_ref, condition, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_recurring_tasks(conn, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список Recurring Task."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM recurring_tasks WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def get_recurring_task(conn, recurring_task_id: int) -> dict[str, Any] | None:
+    return _get(conn, "recurring_tasks", recurring_task_id)
+
+
+def update_recurring_task_status(conn, recurring_task_id: int, status: str) -> dict[str, Any] | None:
+    """Сменить статус Recurring Task."""
+    allowed = {"active", "paused", "disabled"}
+    if status not in allowed:
+        raise ValueError(f"Недопустимый статус: {status}. Допустимо: {', '.join(sorted(allowed))}")
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """UPDATE recurring_tasks SET status = %s, updated_at = now()
+               WHERE id = %s RETURNING *""",
+            (status, recurring_task_id),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
