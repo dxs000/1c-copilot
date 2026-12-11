@@ -1,4 +1,5 @@
-"""Минимальные функции для проектов, Epic, Task/Subtask и WorkItem.
+"""Минимальные функции для проектов, Epic, Task/Subtask, WorkItem,
+Research Task и Recurring Task.
 
 Только создание и список. Без агента, API и веба.
 Использует открытое подключение psycopg (например, GraphStore.conn).
@@ -150,6 +151,72 @@ def list_work_items(conn, status: str | None = None, priority: str | None = None
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"SELECT * FROM work_items WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def create_research_task(conn, title: str, question: str, parent_id: int | None = None,
+                         created_by: str = "ai") -> dict[str, Any]:
+    """Создать Research Task."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO research_tasks (parent_id, title, question, created_by)
+               VALUES (%s, %s, %s, %s) RETURNING *""",
+            (parent_id, title, question, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_research_tasks(conn, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список Research Task."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM research_tasks WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+            params,
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def create_recurring_task(conn, title: str, schedule: str, description: str | None = None,
+                          infra_ref: str | None = None, condition: str = "on_deviation",
+                          created_by: str = "ai") -> dict[str, Any]:
+    """Создать Recurring Task."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO recurring_tasks
+               (title, description, schedule, infra_ref, condition, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+            (title, description, schedule, infra_ref, condition, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_recurring_tasks(conn, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Список Recurring Task."""
+    where = ["TRUE"]
+    params: list[Any] = []
+    if status:
+        where.append("status = %s")
+        params.append(status)
+    params.append(limit)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM recurring_tasks WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
             params,
         )
         rows = cur.fetchall()
