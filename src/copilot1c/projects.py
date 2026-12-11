@@ -1,8 +1,8 @@
 """Минимальные функции для проектов, Epic, Task/Subtask, WorkItem,
 Research Task и Recurring Task.
 
-Создание, список и базовые обновления WorkItem. Без агента, API и веба.
-Использует открытое подключение psycopg (например, GraphStore.conn).
+Создание, список, получение по id и базовые обновления WorkItem.
+Без агента, API и веба. Использует открытое подключение psycopg.
 """
 
 from __future__ import annotations
@@ -10,6 +10,15 @@ from __future__ import annotations
 from typing import Any
 
 from psycopg.rows import dict_row
+
+
+def _get(conn, table: str, id_: int) -> dict[str, Any] | None:
+    """Общий get по id."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"SELECT * FROM {table} WHERE id = %s", (id_,))
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None
 
 
 def create_project(conn, project: str, title: str, description: str | None = None,
@@ -44,6 +53,10 @@ def list_projects(conn, project: str, status: str | None = None, limit: int = 10
     return [dict(r) for r in rows]
 
 
+def get_project(conn, project_id: int) -> dict[str, Any] | None:
+    return _get(conn, "projects", project_id)
+
+
 def create_epic(conn, project_id: int, title: str, description: str | None = None,
                 created_by: str = "operator") -> dict[str, Any]:
     """Создать Epic."""
@@ -74,6 +87,10 @@ def list_epics(conn, project_id: int, status: str | None = None, limit: int = 10
         rows = cur.fetchall()
     conn.commit()
     return [dict(r) for r in rows]
+
+
+def get_epic(conn, epic_id: int) -> dict[str, Any] | None:
+    return _get(conn, "epics", epic_id)
 
 
 def create_task(conn, epic_id: int, title: str, description: str | None = None,
@@ -120,6 +137,10 @@ def list_tasks(conn, epic_id: int | None = None, parent_id: int | None = None,
     return [dict(r) for r in rows]
 
 
+def get_task(conn, task_id: int) -> dict[str, Any] | None:
+    return _get(conn, "tasks", task_id)
+
+
 def create_work_item(conn, title: str, description: str, parent_task_id: int | None = None,
                      priority: str = "medium", created_by: str = "ai",
                      source_type: str | None = None, source_id: str | None = None) -> dict[str, Any]:
@@ -156,6 +177,10 @@ def list_work_items(conn, status: str | None = None, priority: str | None = None
         rows = cur.fetchall()
     conn.commit()
     return [dict(r) for r in rows]
+
+
+def get_work_item(conn, work_item_id: int) -> dict[str, Any] | None:
+    return _get(conn, "work_items", work_item_id)
 
 
 def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, Any] | None:
@@ -231,6 +256,10 @@ def list_research_tasks(conn, status: str | None = None, limit: int = 100) -> li
     return [dict(r) for r in rows]
 
 
+def get_research_task(conn, research_task_id: int) -> dict[str, Any] | None:
+    return _get(conn, "research_tasks", research_task_id)
+
+
 def create_recurring_task(conn, title: str, schedule: str, description: str | None = None,
                           infra_ref: str | None = None, condition: str = "on_deviation",
                           created_by: str = "ai") -> dict[str, Any]:
@@ -263,3 +292,7 @@ def list_recurring_tasks(conn, status: str | None = None, limit: int = 100) -> l
         rows = cur.fetchall()
     conn.commit()
     return [dict(r) for r in rows]
+
+
+def get_recurring_task(conn, recurring_task_id: int) -> dict[str, Any] | None:
+    return _get(conn, "recurring_tasks", recurring_task_id)
