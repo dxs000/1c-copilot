@@ -695,7 +695,7 @@ def run_agent(question: str, ctx: ToolContext, max_steps: int = 6, prefetch_k: i
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": first}]
     trace: list[dict] = []
     seen_calls: dict[str, str] = {}
-    model = s.model
+    model = s.model_uri(s.model_orchestrator)
     for step in range(1, max_steps + 1):
         try:
             resp = client(s).chat.completions.create(model=model, messages=messages, tools=tools, temperature=0.1)
