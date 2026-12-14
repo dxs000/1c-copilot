@@ -456,7 +456,7 @@ def work_item_create(title: str = typer.Argument(..., help="Заголовок W
 @app.command("work-item-status")
 def work_item_status(item_id: int = typer.Argument(..., help="ID WorkItem"),
                      status: str = typer.Argument(..., help="Новый статус: ready / in_progress / done / blocked")):
-    """Изменить статус WorkItem."""
+    """Изменить статус WorkItem. При переходе в done автоматически разблокирует зависимые."""
     from copilot1c.projects import update_work_item_status
 
     with _connect() as g:
@@ -465,6 +465,11 @@ def work_item_status(item_id: int = typer.Argument(..., help="ID WorkItem"),
         typer.echo(f"WorkItem #{item_id} не найден", err=True)
         raise typer.Exit(1)
     typer.echo(f"WorkItem #{item['id']}: {item['title']} → {item['status']}")
+    unblocked = item.get("_unblocked") or []
+    if unblocked:
+        typer.echo("Разблокированы:")
+        for uid in unblocked:
+            typer.echo(f"  #{uid}")
 
 
 @app.command("work-item-result")
