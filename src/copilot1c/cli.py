@@ -1299,5 +1299,52 @@ def infra_research():
         typer.echo(f"  #{it['id']}  {it['title']}")
 
 
+
+@app.command("infra-fact-add")
+def infra_fact_add(key: str = typer.Argument(..., help="Ключ факта"),
+                   value: str = typer.Argument(..., help="Значение"),
+                   source: str = typer.Option(None, help="Источник (опционально)")):
+    """Добавить или обновить факт об инфраструктуре."""
+    from copilot1c.projects import add_infra_fact
+
+    with _connect() as g:
+        fact = add_infra_fact(g.conn, key, value, source=source, created_by="operator")
+    typer.echo(f"Факт '{fact['key']}' сохранён")
+
+
+@app.command("infra-facts")
+def infra_facts(limit: int = typer.Option(100, help="Максимум строк")):
+    """Показать факты об инфраструктуре (только чтение)."""
+    from copilot1c.projects import list_infra_facts
+
+    with _connect() as g:
+        facts = list_infra_facts(g.conn, limit=limit)
+    if not facts:
+        typer.echo("Факты не найдены")
+        return
+    for f in facts:
+        typer.echo(f"{f['key']}: {f['value']}")
+
+
+@app.command("work-item-history")
+def work_item_history(item_id: int = typer.Argument(..., help="ID WorkItem"),
+                      limit: int = typer.Option(20, help="Максимум событий")):
+    """Показать историю изменений WorkItem (только чтение)."""
+    from copilot1c.projects import list_work_item_events, get_work_item
+
+    with _connect() as g:
+        item = get_work_item(g.conn, item_id)
+        if item is None:
+            typer.echo(f"WorkItem #{item_id} не найден", err=True)
+            raise typer.Exit(1)
+        events = list_work_item_events(g.conn, item_id, limit=limit)
+    typer.echo(f"История WorkItem #{item_id}: {item['title']}")
+    if not events:
+        typer.echo("  (нет событий)")
+        return
+    for e in events:
+        typer.echo(f"  {e['created_at']}  {e['event_type']}: {e.get('old_value','')} → {e.get('new_value','')}")
+
+
 if __name__ == "__main__":
     app()
