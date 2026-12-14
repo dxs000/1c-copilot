@@ -197,6 +197,10 @@ TOOLS = [
          "value": {"type": "string", "description": "Значение"},
          "source": {"type": "string", "description": "Источник (опционально)"}},
         ["key", "value"]),
+    _fn("escalate", "Пометить WorkItem как требующий эксперта.",
+        {"work_item_id": {"type": "integer", "description": "ID WorkItem"},
+         "reason": {"type": "string", "description": "Причина эскалации (опционально)"}},
+        ["work_item_id"]),
 ]
 
 
@@ -599,6 +603,24 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
         fact = _add(ctx.store.conn, key, value, source=source, created_by="ai")
         return {"key": fact["key"], "value": fact["value"], "id": fact["id"]}
 
+    def escalate(work_item_id: int, reason: str | None = None):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import get_work_item, set_work_item_result
+        item = get_work_item(ctx.store.conn, work_item_id)
+        if item is None:
+            return {"error": f"WorkItem #{work_item_id} не найден"}
+        note = f"[ESCALATE] Требуется эксперт. {reason or ''}".strip()
+        old_notes = item.get("notes") or ""
+        new_notes = (old_notes + "\n" + note).strip() if old_notes else note
+        set_work_item_result(ctx.store.conn, work_item_id, notes=new_notes)
+        ctx.store.conn.execute(
+            """INSERT INTO work_item_events (work_item_id, event_type, new_value, created_by)
+               VALUES (%s, 'escalate', %s, 'ai')""",
+            (work_item_id, reason or "требуется эксперт"),
+        )
+        ctx.store.conn.commit()
+        return {"id": work_item_id, "escalated": True, "reason": reason}
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
@@ -606,7 +628,7 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
                                      update_work_item_status, create_work_item, create_research_task,
                                      create_project, create_epic, create_task,
                                      create_recurring_task, work_item_ready, issue_to_work_item,
-                                     focus, plan, add_infra_fact)}
+                                     focus, plan, add_infra_fact, escalate)}
 
 
 @dataclass
@@ -628,7 +650,7 @@ def available_tools(ctx: ToolContext) -> list[dict]:
                         "update_work_item_status", "create_work_item", "create_research_task",
                         "create_project", "create_epic", "create_task",
                         "create_recurring_task", "work_item_ready", "issue_to_work_item",
-                        "focus", "plan", "add_infra_fact"}
+                        "focus", "plan", "add_infra_fact", "escalate"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
