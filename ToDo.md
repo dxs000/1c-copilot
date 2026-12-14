@@ -210,7 +210,7 @@ Project
 - [x] Схема данных (Project, Epic, Task, Subtask, WorkItem, Research Task, Recurring Task) — таблицы в `graph/schema.sql` + CRUD в `projects.py`
 - [x] Поле `depends_on` в `work_items` + CLI (`work-item-deps`, `work-item-ready`) + отображение в списке/карточке + в агентском `list_work_items`
 - [x] Автоматическая разблокировка зависимых WorkItem при переходе зависимости в `done` (в `update_work_item_status` + отчёт в CLI)
-- [x] Базовые инструменты агента: list_* (чтение), update_work_item_status (с разблокировкой), create_work_item / create_research_task / create_project / create_epic / create_task / create_recurring_task, work_item_ready
+- [x] Базовые инструменты агента: list_* (чтение), update_work_item_status (с разблокировкой), create_work_item / create_research_task / create_project / create_epic / create_task / create_recurring_task, work_item_ready, focus, plan
 - [x] CLI: project-tree (дерево проекта), work-items --ready-only (скрывает с незакрытыми depends_on)
 - [ ] Декомпозиция и эскалация агентом (сложные сценарии поверх базовых инструментов)
 - [x] Обработка обращения → WorkItem: CLI `issue-to-work-item` и агентский инструмент `issue_to_work_item`
@@ -218,11 +218,11 @@ Project
 - [ ] Полная приоритизация очереди и формирование загрузки для секретаря
 - [x] Режимы Focus / Plan в CLI: команды `focus` и `plan` (только чтение)
 - [ ] Настраиваемые веса приоритизации
-- [ ] Накопление фактов об инфраструктуре и приложениях
+- [x] Накопление фактов об инфраструктуре: таблица `infra_facts` + CLI `infra-fact-add` / `infra-facts`
 - [x] Шаблонные Research Task для инфраструктуры: команда `infra-research`
 - [x] Минимальная логика Recurring Task: команда `recurring-run` порождает WorkItem из активных Recurring Task (без настоящего cron)
 - [ ] ИИ предлагает типовые Recurring Task при появлении новой инфраструктуры (в т.ч. обнаруженной через Research Task)
 - [x] Метрика закрытых WorkItem: команда `work-items-stats`
 - [ ] Обратная связь от результатов выполнения в базу знаний
-- [ ] История изменений и дифф декомпозиции
+- [x] История изменений WorkItem: таблица `work_item_events` + запись при смене статуса + CLI `work-item-history`
 - [ ] UI для оператора (проекты, иерархия, очередь WorkItem, Recurring Task)
