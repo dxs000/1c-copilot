@@ -204,7 +204,7 @@ Project
 
 - [x] Схема данных (Project, Epic, Task, Subtask, WorkItem, Research Task, Recurring Task) — таблицы в `graph/schema.sql` + CRUD в `projects.py`
 - [x] Поле `depends_on` в `work_items` + CLI (`work-item-deps`, `work-item-ready`) + отображение в списке/карточке + в агентском `list_work_items`
-- [ ] Автоматическая разблокировка зависимых WorkItem при переходе зависимости в `done`
+- [x] Автоматическая разблокировка зависимых WorkItem при переходе зависимости в `done` (в `update_work_item_status` + отчёт в CLI)
 - [ ] Инструменты агента: создание/обновление узлов иерархии, декомпозиция, создание WorkItem и Research Task, эскалация (read-only list_* уже есть)
 - [ ] Обработка обращений → WorkItem / Research Task / Project
 - [ ] Приоритизация очереди и формирование загрузки для секретаря
