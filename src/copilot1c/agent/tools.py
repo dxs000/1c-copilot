@@ -192,6 +192,11 @@ TOOLS = [
         {"n": {"type": "integer", "description": "Сколько показать (по умолчанию 2)"}}, []),
     _fn("plan", "Показать загрузку на сессию (следующие N готовых WorkItem). Только чтение.",
         {"n": {"type": "integer", "description": "Сколько показать (по умолчанию 8)"}}, []),
+    _fn("add_infra_fact", "Добавить или обновить факт об инфраструктуре.",
+        {"key": {"type": "string", "description": "Ключ факта"},
+         "value": {"type": "string", "description": "Значение"},
+         "source": {"type": "string", "description": "Источник (опционально)"}},
+        ["key", "value"]),
 ]
 
 
@@ -588,6 +593,12 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
         ready.sort(key=lambda x: (prio.get(x.get("priority"), 9), x["id"]))
         return [{"id": it["id"], "title": it["title"], "priority": it["priority"]} for it in ready[:n]]
 
+    def add_infra_fact(key: str, value: str, source: str | None = None):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import add_infra_fact as _add
+        fact = _add(ctx.store.conn, key, value, source=source, created_by="ai")
+        return {"key": fact["key"], "value": fact["value"], "id": fact["id"]}
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
@@ -595,7 +606,7 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
                                      update_work_item_status, create_work_item, create_research_task,
                                      create_project, create_epic, create_task,
                                      create_recurring_task, work_item_ready, issue_to_work_item,
-                                     focus, plan)}
+                                     focus, plan, add_infra_fact)}
 
 
 @dataclass
@@ -617,7 +628,7 @@ def available_tools(ctx: ToolContext) -> list[dict]:
                         "update_work_item_status", "create_work_item", "create_research_task",
                         "create_project", "create_epic", "create_task",
                         "create_recurring_task", "work_item_ready", "issue_to_work_item",
-                        "focus", "plan"}
+                        "focus", "plan", "add_infra_fact"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
