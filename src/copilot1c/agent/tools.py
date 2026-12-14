@@ -155,6 +155,24 @@ TOOLS = [
          "question": {"type": "string", "description": "Что нужно выяснить"},
          "parent_id": {"type": "integer", "description": "ID родительской сущности (опционально)"}},
         ["title", "question"]),
+    _fn("create_project", "Создать проект (только создание). project берётся из настроек.",
+        {"title": {"type": "string", "description": "Заголовок проекта"},
+         "description": {"type": "string", "description": "Описание (опционально)"},
+         "priority": {"type": "string", "description": "low / medium / high / critical"},
+         "source_issue_id": {"type": "integer", "description": "ID исходного обращения (опционально)"}},
+        ["title"]),
+    _fn("create_epic", "Создать Epic в проекте (только создание).",
+        {"project_id": {"type": "integer", "description": "ID проекта"},
+         "title": {"type": "string", "description": "Заголовок Epic"},
+         "description": {"type": "string", "description": "Описание (опционально)"}},
+        ["project_id", "title"]),
+    _fn("create_task", "Создать Task или Subtask (только создание).",
+        {"epic_id": {"type": "integer", "description": "ID Epic"},
+         "title": {"type": "string", "description": "Заголовок"},
+         "description": {"type": "string", "description": "Описание (опционально)"},
+         "parent_id": {"type": "integer", "description": "ID родительской задачи (для subtask)"},
+         "kind": {"type": "string", "description": "task / subtask"}},
+        ["epic_id", "title"]),
 ]
 
 
@@ -421,11 +439,51 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
             "parent_id": item.get("parent_id"),
         }
 
+    def create_project(title: str, description: str | None = None,
+                       priority: str = "medium", source_issue_id: int | None = None):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import create_project as _create
+        item = _create(ctx.store.conn, project, title, description,
+                       created_by="ai", source_issue_id=source_issue_id, priority=priority)
+        return {
+            "id": item["id"],
+            "title": item["title"],
+            "status": item.get("status"),
+            "priority": item.get("priority"),
+        }
+
+    def create_epic(project_id: int, title: str, description: str | None = None):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import create_epic as _create
+        item = _create(ctx.store.conn, project_id, title, description, created_by="ai")
+        return {
+            "id": item["id"],
+            "title": item["title"],
+            "status": item.get("status"),
+            "project_id": item.get("project_id"),
+        }
+
+    def create_task(epic_id: int, title: str, description: str | None = None,
+                    parent_id: int | None = None, kind: str = "task"):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import create_task as _create
+        item = _create(ctx.store.conn, epic_id, title, description,
+                       parent_id=parent_id, kind=kind, created_by="ai")
+        return {
+            "id": item["id"],
+            "title": item["title"],
+            "kind": item.get("kind"),
+            "status": item.get("status"),
+            "epic_id": item.get("epic_id"),
+            "parent_id": item.get("parent_id"),
+        }
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
                                      list_epics, list_research_tasks, list_recurring_tasks,
-                                     update_work_item_status, create_work_item, create_research_task)}
+                                     update_work_item_status, create_work_item, create_research_task,
+                                     create_project, create_epic, create_task)}
 
 
 @dataclass
@@ -444,7 +502,8 @@ def available_tools(ctx: ToolContext) -> list[dict]:
         unavailable |= {"graph_query", "sql", "get_issue", "search_issues", "get_thread",
                         "list_work_items", "list_projects", "list_tasks",
                         "list_epics", "list_research_tasks", "list_recurring_tasks",
-                        "update_work_item_status", "create_work_item", "create_research_task"}
+                        "update_work_item_status", "create_work_item", "create_research_task",
+                        "create_project", "create_epic", "create_task"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
