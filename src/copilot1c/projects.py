@@ -283,12 +283,21 @@ def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, A
         raise ValueError(f"Недопустимый статус: {status}. Допустимо: {', '.join(sorted(allowed))}")
     unblocked: list[int] = []
     with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT status FROM work_items WHERE id = %s", (work_item_id,))
+        old_row = cur.fetchone()
+        old_status = old_row["status"] if old_row else None
         cur.execute(
             """UPDATE work_items SET status = %s, updated_at = now()
                WHERE id = %s RETURNING *""",
             (status, work_item_id),
         )
         row = cur.fetchone()
+        if row and old_status != status:
+            cur.execute(
+                """INSERT INTO work_item_events (work_item_id, event_type, old_value, new_value, created_by)
+                   VALUES (%s, 'status_change', %s, %s, 'system')""",
+                (work_item_id, old_status, status),
+            )
         if row and status == "done":
             cur.execute(
                 """SELECT id, depends_on FROM work_items
@@ -323,7 +332,8 @@ def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, A
 
 def set_work_item_result(conn, work_item_id: int, result: str | None = None,
                          notes: str | None = None) -> dict[str, Any] | None:
-    """Записать result и/или notes у WorkItem. Возвращает обновлённую строку или None."""
+    """Записать result и/или notes у WorkItem. Возвращает обновлённую строку или None.
+    Пишет событие в work_item_events."""
     sets = []
     params: list[Any] = []
     if result is not None:
@@ -342,6 +352,12 @@ def set_work_item_result(conn, work_item_id: int, result: str | None = None,
             params,
         )
         row = cur.fetchone()
+        if row and result is not None:
+            cur.execute(
+                """INSERT INTO work_item_events (work_item_id, event_type, new_value, created_by)
+                   VALUES (%s, 'result', %s, 'system')""",
+                (work_item_id, result[:500] if result else None),
+            )
     conn.commit()
     return dict(row) if row else None
 
@@ -532,3 +548,42 @@ def create_infra_research_templates(conn, created_by: str = "ai") -> list[dict[s
                 created.append(dict(row))
     conn.commit()
     return created
+
+
+def add_infra_fact(conn, key: str, value: str, source: str | None = None,
+                   created_by: str = "operator") -> dict[str, Any]:
+    """Добавить или обновить факт об инфраструктуре."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """INSERT INTO infra_facts (key, value, source, created_by)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT ((lower(key))) DO UPDATE
+               SET value = EXCLUDED.value, source = EXCLUDED.source, updated_at = now()
+               RETURNING *""",
+            (key, value, source, created_by),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row)
+
+
+def list_infra_facts(conn, limit: int = 100) -> list[dict[str, Any]]:
+    """Список фактов об инфраструктуре."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM infra_facts ORDER BY key LIMIT %s", (limit,))
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
+
+
+def list_work_item_events(conn, work_item_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    """История событий WorkItem."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT * FROM work_item_events
+               WHERE work_item_id = %s ORDER BY created_at DESC LIMIT %s""",
+            (work_item_id, limit),
+        )
+        rows = cur.fetchall()
+    conn.commit()
+    return [dict(r) for r in rows]
