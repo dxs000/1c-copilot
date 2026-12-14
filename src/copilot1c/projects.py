@@ -463,3 +463,43 @@ def update_recurring_task_status(conn, recurring_task_id: int, status: str) -> d
         row = cur.fetchone()
     conn.commit()
     return dict(row) if row else None
+
+
+def run_recurring(conn, limit: int = 50) -> list[dict[str, Any]]:
+    """Породить WorkItem из активных Recurring Task (ручной запуск, без настоящего cron).
+    Для каждого активного Recurring Task создаёт один WorkItem, если за последние 24 часа
+    ещё не создавался WorkItem с source_type='recurring' и source_id=этот id.
+    Возвращает список созданных WorkItem.
+    """
+    from datetime import datetime, timedelta, timezone
+    created = []
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT * FROM recurring_tasks WHERE status = 'active' ORDER BY id LIMIT %s",
+            (limit,),
+        )
+        tasks = cur.fetchall()
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+        for rt in tasks:
+            # проверить, не создавали ли уже недавно
+            cur.execute(
+                """SELECT id FROM work_items
+                   WHERE source_type = 'recurring' AND source_id = %s
+                     AND created_at > %s LIMIT 1""",
+                (str(rt["id"]), cutoff),
+            )
+            if cur.fetchone():
+                continue
+            title = f"[recurring] {rt['title']}"
+            desc = rt.get("description") or f"Периодическая задача: {rt['title']}\nРасписание: {rt.get('schedule','')}"
+            cur.execute(
+                """INSERT INTO work_items
+                   (title, description, priority, created_by, source_type, source_id)
+                   VALUES (%s, %s, 'medium', 'ai', 'recurring', %s) RETURNING *""",
+                (title, desc, str(rt["id"])),
+            )
+            row = cur.fetchone()
+            if row:
+                created.append(dict(row))
+    conn.commit()
+    return created
