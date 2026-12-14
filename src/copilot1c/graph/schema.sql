@@ -483,3 +483,28 @@ CREATE TABLE IF NOT EXISTS recurring_tasks (
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+
+-- 14.12.2026: факты об инфраструктуре (ключ-значение)
+CREATE TABLE IF NOT EXISTS infra_facts (
+    id          bigserial PRIMARY KEY,
+    key         text NOT NULL,
+    value       text NOT NULL,
+    source      text,
+    created_by  text NOT NULL DEFAULT 'operator',
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS infra_facts_key_idx ON infra_facts (lower(key));
+
+-- 14.12.2026: история изменений WorkItem
+CREATE TABLE IF NOT EXISTS work_item_events (
+    id            bigserial PRIMARY KEY,
+    work_item_id  bigint NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+    event_type    text NOT NULL,  -- status_change / result / note
+    old_value     text,
+    new_value     text,
+    created_by    text NOT NULL DEFAULT 'operator',
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS work_item_events_item_idx ON work_item_events (work_item_id, created_at DESC);
