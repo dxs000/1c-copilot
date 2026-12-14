@@ -293,6 +293,7 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
             "title": it["title"],
             "status": it["status"],
             "priority": it["priority"],
+            "depends_on": it.get("depends_on") or [],
             "parent_task_id": it.get("parent_task_id"),
             "source_type": it.get("source_type"),
             "created_by": it.get("created_by"),
