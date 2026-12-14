@@ -523,6 +523,36 @@ def work_item_priority(item_id: int = typer.Argument(..., help="ID WorkItem"),
     typer.echo(f"WorkItem #{item_id}: приоритет → {priority}")
 
 
+@app.command("work-item-deps")
+def work_item_deps(item_id: int = typer.Argument(..., help="ID WorkItem"),
+                   deps: str = typer.Argument(None, help="Список id через запятую (например 1,5,12). Пусто — очистить")):
+    """Установить или очистить depends_on у WorkItem."""
+    from copilot1c.projects import get_work_item
+
+    with _connect() as g:
+        item = get_work_item(g.conn, item_id)
+        if item is None:
+            typer.echo(f"WorkItem #{item_id} не найден", err=True)
+            raise typer.Exit(1)
+        if deps is None or not deps.strip():
+            arr = []
+        else:
+            try:
+                arr = [int(x.strip()) for x in deps.split(",") if x.strip()]
+            except ValueError:
+                typer.echo("Ожидается список целых чисел через запятую", err=True)
+                raise typer.Exit(1)
+        g.conn.execute(
+            "UPDATE work_items SET depends_on = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+            (arr, item_id)
+        )
+        g.conn.commit()
+    if arr:
+        typer.echo(f"WorkItem #{item_id}: depends_on → {arr}")
+    else:
+        typer.echo(f"WorkItem #{item_id}: depends_on очищен")
+
+
 @app.command("work-item")
 def work_item(item_id: int = typer.Argument(..., help="ID WorkItem")):
     """Показать карточку WorkItem."""
