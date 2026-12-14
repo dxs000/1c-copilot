@@ -275,10 +275,13 @@ def get_work_item(conn, work_item_id: int) -> dict[str, Any] | None:
 
 
 def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, Any] | None:
-    """Сменить статус WorkItem. Возвращает обновлённую строку или None, если не найден."""
+    """Сменить статус WorkItem. Возвращает обновлённую строку или None, если не найден.
+    Если статус стал 'done' — разблокирует зависимые WorkItem, у которых все depends_on теперь done
+    (переводит их из blocked в ready). В возвращаемом dict добавляет ключ '_unblocked' со списком id."""
     allowed = {"ready", "in_progress", "done", "blocked"}
     if status not in allowed:
         raise ValueError(f"Недопустимый статус: {status}. Допустимо: {', '.join(sorted(allowed))}")
+    unblocked: list[int] = []
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """UPDATE work_items SET status = %s, updated_at = now()
@@ -286,8 +289,36 @@ def update_work_item_status(conn, work_item_id: int, status: str) -> dict[str, A
             (status, work_item_id),
         )
         row = cur.fetchone()
+        if row and status == "done":
+            cur.execute(
+                """SELECT id, depends_on FROM work_items
+                   WHERE status = 'blocked' AND %s = ANY(depends_on)""",
+                (work_item_id,),
+            )
+            candidates = cur.fetchall()
+            for cand in candidates:
+                deps = cand["depends_on"] or []
+                if not deps:
+                    continue
+                cur.execute(
+                    "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'",
+                    (deps,),
+                )
+                done_ids = {r["id"] for r in cur.fetchall()}
+                if set(deps) <= done_ids:
+                    cur.execute(
+                        """UPDATE work_items SET status = 'ready', updated_at = now()
+                           WHERE id = %s AND status = 'blocked' RETURNING id""",
+                        (cand["id"],),
+                    )
+                    if cur.fetchone():
+                        unblocked.append(cand["id"])
     conn.commit()
-    return dict(row) if row else None
+    if row:
+        result = dict(row)
+        result["_unblocked"] = unblocked
+        return result
+    return None
 
 
 def set_work_item_result(conn, work_item_id: int, result: str | None = None,
