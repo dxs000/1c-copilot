@@ -503,3 +503,32 @@ def run_recurring(conn, limit: int = 50) -> list[dict[str, Any]]:
                 created.append(dict(row))
     conn.commit()
     return created
+
+
+INFRA_RESEARCH_TEMPLATES = [
+    ("Сервер 1С: версия платформы и конфигурация", "Какая версия платформы 1С и какая конфигурация (УТ/БП/...) развёрнуты? Где находится сервер?"),
+    ("SQL-сервер: версия и расположение", "Какая СУБД (MS SQL / PostgreSQL), версия, где находится сервер баз данных?"),
+    ("Кластер 1С: состав и роли", "Есть ли кластер серверов 1С? Какие узлы, какие роли (центральный, рабочие)?"),
+    ("Резервное копирование", "Как организовано резервное копирование баз 1С и SQL? Расписание, место хранения."),
+    ("Доступы и учётные записи", "Какие сервисные учётные записи используются для 1С и SQL? Где хранятся пароли?"),
+]
+
+
+def create_infra_research_templates(conn, created_by: str = "ai") -> list[dict[str, Any]]:
+    """Создать типовые Research Task по инфраструктуре (если ещё не существуют с таким title)."""
+    created = []
+    with conn.cursor(row_factory=dict_row) as cur:
+        for title, question in INFRA_RESEARCH_TEMPLATES:
+            cur.execute("SELECT id FROM research_tasks WHERE title = %s LIMIT 1", (title,))
+            if cur.fetchone():
+                continue
+            cur.execute(
+                """INSERT INTO research_tasks (title, question, created_by)
+                   VALUES (%s, %s, %s) RETURNING *""",
+                (title, question, created_by),
+            )
+            row = cur.fetchone()
+            if row:
+                created.append(dict(row))
+    conn.commit()
+    return created
