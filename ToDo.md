@@ -194,18 +194,23 @@ Project
 Сделано:
 - Схема данных в `graph/schema.sql`: таблицы `projects`, `epics`, `tasks` (Task/Subtask), `work_items`, `research_tasks`, `recurring_tasks` (с полями priority/result где нужно).
 - Поле `depends_on integer[] DEFAULT '{}'` в `work_items` (схема + безопасный ALTER).
+- Автоматическая разблокировка зависимых WorkItem при переходе зависимости в `done` (в `update_work_item_status`).
 - CRUD-функции в `src/copilot1c/projects.py` (создание, список, get, смена статуса/приоритета, запись result/notes).
-- CLI-команды для WorkItem: `work-items` (список с сортировкой и отображением deps), `work-item` (карточка с depends_on), `work-item-create`, `work-item-status`, `work-item-result`, `work-item-parent`, `work-item-priority`, `work-item-deps` (установка/очистка), `work-item-ready` (проверка, что все зависимости done).
-- Read-only инструменты агента: `list_work_items` (включая depends_on), `list_projects`, `list_tasks`, `list_epics`, `list_research_tasks`, `list_recurring_tasks`.
+- CLI-команды для WorkItem: `work-items` (список с сортировкой и отображением deps), `work-item` (карточка с depends_on), `work-item-create`, `work-item-status` (с отчётом о разблокировке), `work-item-result`, `work-item-parent`, `work-item-priority`, `work-item-deps`, `work-item-ready`.
+- Инструменты агента:
+  - чтение: `list_work_items` (с depends_on), `list_projects`, `list_epics`, `list_tasks`, `list_research_tasks`, `list_recurring_tasks`;
+  - изменение: `update_work_item_status` (с разблокировкой);
+  - создание: `create_work_item`, `create_research_task`, `create_project`, `create_epic`, `create_task`.
 
-Не сделано: автоматическая разблокировка по зависимостям, приоритизация для секретаря, обработка обращений → WorkItem, Recurring-логика, UI и остальное из списка ниже.
+Не сделано: приоритизация для секретаря, обработка обращений → WorkItem, Recurring-логика, UI и остальное из списка ниже.
 
 ## Следующие шаги
 
 - [x] Схема данных (Project, Epic, Task, Subtask, WorkItem, Research Task, Recurring Task) — таблицы в `graph/schema.sql` + CRUD в `projects.py`
 - [x] Поле `depends_on` в `work_items` + CLI (`work-item-deps`, `work-item-ready`) + отображение в списке/карточке + в агентском `list_work_items`
 - [x] Автоматическая разблокировка зависимых WorkItem при переходе зависимости в `done` (в `update_work_item_status` + отчёт в CLI)
-- [ ] Инструменты агента: создание/обновление узлов иерархии, декомпозиция, создание WorkItem и Research Task, эскалация (read-only list_* уже есть)
+- [x] Базовые инструменты агента: list_* (чтение), update_work_item_status (с разблокировкой), create_work_item / create_research_task / create_project / create_epic / create_task
+- [ ] Декомпозиция и эскалация агентом (сложные сценарии поверх базовых инструментов)
 - [ ] Обработка обращений → WorkItem / Research Task / Project
 - [ ] Приоритизация очереди и формирование загрузки для секретаря
 - [ ] Режимы Focus / Plan в секретаре
