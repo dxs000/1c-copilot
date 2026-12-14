@@ -508,8 +508,9 @@ def work_item_status(item_id: int = typer.Argument(..., help="ID WorkItem"),
 def work_item_result(item_id: int = typer.Argument(..., help="ID WorkItem"),
                      result: str = typer.Argument(None, help="Результат выполнения (опционально)"),
                      notes: str = typer.Option(None, "--notes", help="Заметки оператора")):
-    """Записать result и/или notes у WorkItem."""
+    """Записать result и/или notes у WorkItem. Если в тексте есть «факт: ключ = значение» — предлагает сохранить."""
     from copilot1c.projects import set_work_item_result
+    import re
 
     if result is None and notes is None:
         typer.echo("Нужно указать result и/или --notes", err=True)
@@ -520,6 +521,15 @@ def work_item_result(item_id: int = typer.Argument(..., help="ID WorkItem"),
         typer.echo(f"WorkItem #{item_id} не найден", err=True)
         raise typer.Exit(1)
     typer.echo(f"WorkItem #{item['id']}: результат записан")
+    # поиск «факт: ключ = значение»
+    text_to_scan = (result or "") + " " + (notes or "")
+    matches = re.findall(r"факт:\s*([^=]+?)\s*=\s*(.+)", text_to_scan, re.IGNORECASE)
+    if matches:
+        typer.echo("Найдены возможные факты:")
+        for key, value in matches:
+            key, value = key.strip(), value.strip()
+            typer.echo(f"  {key} = {value}")
+            typer.echo(f'  → сохранить: infra-fact-add "{key}" "{value}"')
 
 
 @app.command("work-item-parent")
@@ -1374,6 +1384,23 @@ def escalate(item_id: int = typer.Argument(..., help="ID WorkItem"),
         )
         g.conn.commit()
     typer.echo(f"WorkItem #{item_id} помечен как требующий эксперта")
+
+
+
+@app.command("infra-fact-get")
+def infra_fact_get(key: str = typer.Argument(..., help="Ключ факта")):
+    """Получить факт об инфраструктуре по ключу (только чтение)."""
+    from copilot1c.projects import list_infra_facts
+
+    with _connect() as g:
+        facts = list_infra_facts(g.conn, limit=500)
+        fact = next((f for f in facts if f["key"].lower() == key.lower()), None)
+    if fact is None:
+        typer.echo(f"Факт '{key}' не найден", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"{fact['key']}: {fact['value']}")
+    if fact.get("source"):
+        typer.echo(f"  источник: {fact['source']}")
 
 
 if __name__ == "__main__":
