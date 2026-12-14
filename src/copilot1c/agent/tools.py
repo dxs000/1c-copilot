@@ -142,6 +142,14 @@ TOOLS = [
         {"work_item_id": {"type": "integer", "description": "ID WorkItem"},
          "status": {"type": "string", "description": "ready / in_progress / done / blocked"}},
         ["work_item_id", "status"]),
+    _fn("create_work_item", "Создать новый WorkItem (только создание). estimated_time фиксировано (20 мин).",
+        {"title": {"type": "string", "description": "Заголовок"},
+         "description": {"type": "string", "description": "Чёткая инструкция"},
+         "parent_task_id": {"type": "integer", "description": "ID Task/Subtask (опционально)"},
+         "priority": {"type": "string", "description": "low / medium / high / critical"},
+         "source_type": {"type": "string", "description": "issue / project_task / research / recurring / manual"},
+         "source_id": {"type": "string", "description": "ID источника"}},
+        ["title", "description"]),
 ]
 
 
@@ -381,10 +389,27 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
             "unblocked": item.get("_unblocked") or [],
         }
 
+    def create_work_item(title: str, description: str, parent_task_id: int | None = None,
+                         priority: str = "medium", source_type: str | None = None,
+                         source_id: str | None = None):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import create_work_item as _create
+        item = _create(ctx.store.conn, title, description,
+                       parent_task_id=parent_task_id, priority=priority,
+                       created_by="ai", source_type=source_type, source_id=source_id)
+        return {
+            "id": item["id"],
+            "title": item["title"],
+            "status": item["status"],
+            "priority": item["priority"],
+            "parent_task_id": item.get("parent_task_id"),
+        }
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
-                                     list_epics, list_research_tasks, list_recurring_tasks, update_work_item_status)}
+                                     list_epics, list_research_tasks, list_recurring_tasks,
+                                     update_work_item_status, create_work_item)}
 
 
 @dataclass
@@ -403,7 +428,7 @@ def available_tools(ctx: ToolContext) -> list[dict]:
         unavailable |= {"graph_query", "sql", "get_issue", "search_issues", "get_thread",
                         "list_work_items", "list_projects", "list_tasks",
                         "list_epics", "list_research_tasks", "list_recurring_tasks",
-                        "update_work_item_status"}
+                        "update_work_item_status", "create_work_item"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
