@@ -173,6 +173,16 @@ TOOLS = [
          "parent_id": {"type": "integer", "description": "ID родительской задачи (для subtask)"},
          "kind": {"type": "string", "description": "task / subtask"}},
         ["epic_id", "title"]),
+    _fn("create_recurring_task", "Создать Recurring Task (только создание).",
+        {"title": {"type": "string", "description": "Заголовок"},
+         "schedule": {"type": "string", "description": "Расписание (cron или описание)"},
+         "description": {"type": "string", "description": "Описание (опционально)"},
+         "infra_ref": {"type": "string", "description": "Ссылка на инфраструктуру (опционально)"},
+         "condition": {"type": "string", "description": "on_deviation / always (по умолчанию on_deviation)"}},
+        ["title", "schedule"]),
+    _fn("work_item_ready", "Проверить, можно ли брать WorkItem в работу (все depends_on в статусе done). Только чтение.",
+        {"work_item_id": {"type": "integer", "description": "ID WorkItem"}},
+        ["work_item_id"]),
 ]
 
 
@@ -478,12 +488,46 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
             "parent_id": item.get("parent_id"),
         }
 
+    def create_recurring_task(title: str, schedule: str, description: str | None = None,
+                              infra_ref: str | None = None, condition: str = "on_deviation"):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import create_recurring_task as _create
+        item = _create(ctx.store.conn, title, schedule, description=description,
+                       infra_ref=infra_ref, condition=condition, created_by="ai")
+        return {
+            "id": item["id"],
+            "title": item["title"],
+            "status": item.get("status"),
+            "schedule": item.get("schedule"),
+        }
+
+    def work_item_ready(work_item_id: int):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import get_work_item
+        item = get_work_item(ctx.store.conn, work_item_id)
+        if item is None:
+            return {"error": f"WorkItem #{work_item_id} не найден"}
+        deps = item.get("depends_on") or []
+        if not deps:
+            return {"id": work_item_id, "ready": True, "reason": "нет зависимостей"}
+        rows = ctx.store.conn.execute(
+            "SELECT id, status FROM work_items WHERE id = ANY(%s)",
+            (deps,)
+        ).fetchall()
+        by_id = {r["id"]: r["status"] for r in rows}
+        not_done = [d for d in deps if by_id.get(d) != "done"]
+        missing = [d for d in deps if d not in by_id]
+        if not_done or missing:
+            return {"id": work_item_id, "ready": False, "not_done": not_done, "missing": missing}
+        return {"id": work_item_id, "ready": True, "reason": "все зависимости done"}
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
                                      list_epics, list_research_tasks, list_recurring_tasks,
                                      update_work_item_status, create_work_item, create_research_task,
-                                     create_project, create_epic, create_task)}
+                                     create_project, create_epic, create_task,
+                                     create_recurring_task, work_item_ready)}
 
 
 @dataclass
@@ -503,7 +547,8 @@ def available_tools(ctx: ToolContext) -> list[dict]:
                         "list_work_items", "list_projects", "list_tasks",
                         "list_epics", "list_research_tasks", "list_recurring_tasks",
                         "update_work_item_status", "create_work_item", "create_research_task",
-                        "create_project", "create_epic", "create_task"}
+                        "create_project", "create_epic", "create_task",
+                        "create_recurring_task", "work_item_ready"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
