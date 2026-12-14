@@ -387,6 +387,7 @@ def eval_cmd(golden: Path = typer.Argument(..., help="JSON с эталонным
 @app.command("work-items")
 def work_items(status: str = typer.Option(None, help="Фильтр по статусу: ready / in_progress / done / blocked"),
                priority: str = typer.Option(None, help="Фильтр по приоритету: low / medium / high / critical"),
+               ready_only: bool = typer.Option(False, "--ready-only", help="Скрыть те, у которых есть незакрытые depends_on"),
                limit: int = typer.Option(50, help="Максимум строк")):
     """Показать очередь WorkItem (только чтение)."""
     from copilot1c.projects import list_work_items
@@ -395,6 +396,22 @@ def work_items(status: str = typer.Option(None, help="Фильтр по стат
         items = list_work_items(g.conn, status=status, limit=limit)
         if priority:
             items = [it for it in items if it.get("priority") == priority]
+        if ready_only:
+            # оставить только те, у которых нет depends_on или все done
+            filtered = []
+            for it in items:
+                deps = it.get("depends_on") or []
+                if not deps:
+                    filtered.append(it)
+                    continue
+                rows = g.conn.execute(
+                    "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'",
+                    (deps,)
+                ).fetchall()
+                done_ids = {r["id"] for r in rows}
+                if set(deps) <= done_ids:
+                    filtered.append(it)
+            items = filtered
     if not items:
         typer.echo("WorkItem не найдены")
         return
@@ -1087,6 +1104,47 @@ def project_priority(project_id: int = typer.Argument(..., help="ID проект
         typer.echo(f"Проект #{project_id} не найден", err=True)
         raise typer.Exit(1)
     typer.echo(f"Проект #{item['id']}: {item['title']} → приоритет {item['priority']}")
+
+
+
+@app.command("project-tree")
+def project_tree(project_id: int = typer.Argument(..., help="ID проекта")):
+    """Показать дерево проекта: Project → Epic → Task/Subtask → WorkItem (только чтение)."""
+    from copilot1c.projects import get_project, list_epics, list_tasks, list_work_items
+
+    with _connect() as g:
+        proj = get_project(g.conn, project_id)
+        if proj is None:
+            typer.echo(f"Проект #{project_id} не найден", err=True)
+            raise typer.Exit(1)
+        epics = list_epics(g.conn, project_id, limit=100)
+        all_wi = list_work_items(g.conn, limit=500)
+        # preload tasks per epic while connection is open
+        epic_tasks = {}
+        for epic in epics:
+            epic_tasks[epic["id"]] = list_tasks(g.conn, epic_id=epic["id"], limit=200)
+
+    typer.echo(f"Проект #{proj['id']}: {proj['title']}  [{proj.get('status','')}]")
+    if not epics:
+        typer.echo("  (нет Epic)")
+        return
+    for epic in epics:
+        typer.echo(f"  Epic #{epic['id']}: {epic['title']}  [{epic.get('status','')}]")
+        tasks = epic_tasks.get(epic["id"], [])
+        by_parent: dict = {}
+        for t in tasks:
+            by_parent.setdefault(t.get("parent_id"), []).append(t)
+        def print_tasks(parent_id, indent):
+            for t in by_parent.get(parent_id, []):
+                kind = t.get("kind") or "task"
+                typer.echo(f"{indent}{kind.capitalize()} #{t['id']}: {t['title']}  [{t.get('status','')}]")
+                wis = [w for w in all_wi if w.get("parent_task_id") == t["id"]]
+                for w in wis:
+                    deps = w.get("depends_on") or []
+                    deps_str = f" deps:{','.join(map(str, deps))}" if deps else ""
+                    typer.echo(f"{indent}  WorkItem #{w['id']}: {w['title']}  [{w['status']}]{deps_str}")
+                print_tasks(t["id"], indent + "    ")
+        print_tasks(None, "    ")
 
 
 if __name__ == "__main__":
