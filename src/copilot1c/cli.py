@@ -1328,6 +1328,7 @@ def infra_facts(limit: int = typer.Option(100, help="Максимум строк
 
 @app.command("work-item-history")
 def work_item_history(item_id: int = typer.Argument(..., help="ID WorkItem"),
+                      event_type: str = typer.Option(None, "--type", help="Фильтр по типу: status_change / result"),
                       limit: int = typer.Option(20, help="Максимум событий")):
     """Показать историю изменений WorkItem (только чтение)."""
     from copilot1c.projects import list_work_item_events, get_work_item
@@ -1338,12 +1339,41 @@ def work_item_history(item_id: int = typer.Argument(..., help="ID WorkItem"),
             typer.echo(f"WorkItem #{item_id} не найден", err=True)
             raise typer.Exit(1)
         events = list_work_item_events(g.conn, item_id, limit=limit)
+        if event_type:
+            events = [e for e in events if e.get("event_type") == event_type]
     typer.echo(f"История WorkItem #{item_id}: {item['title']}")
     if not events:
         typer.echo("  (нет событий)")
         return
     for e in events:
         typer.echo(f"  {e['created_at']}  {e['event_type']}: {e.get('old_value','')} → {e.get('new_value','')}")
+
+
+
+@app.command("escalate")
+def escalate(item_id: int = typer.Argument(..., help="ID WorkItem"),
+             reason: str = typer.Argument(None, help="Причина эскалации (опционально)")):
+    """Пометить WorkItem как требующий эксперта (добавляет заметку и событие)."""
+    from copilot1c.projects import get_work_item, set_work_item_result
+
+    with _connect() as g:
+        item = get_work_item(g.conn, item_id)
+        if item is None:
+            typer.echo(f"WorkItem #{item_id} не найден", err=True)
+            raise typer.Exit(1)
+        note = f"[ESCALATE] Требуется эксперт. {reason or ''}".strip()
+        # дописать в notes
+        old_notes = item.get("notes") or ""
+        new_notes = (old_notes + "\n" + note).strip() if old_notes else note
+        set_work_item_result(g.conn, item_id, notes=new_notes)
+        # записать событие
+        g.conn.execute(
+            """INSERT INTO work_item_events (work_item_id, event_type, new_value, created_by)
+               VALUES (%s, 'escalate', %s, 'operator')""",
+            (item_id, reason or "требуется эксперт"),
+        )
+        g.conn.commit()
+    typer.echo(f"WorkItem #{item_id} помечен как требующий эксперта")
 
 
 if __name__ == "__main__":
