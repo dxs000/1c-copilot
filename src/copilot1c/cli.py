@@ -429,8 +429,23 @@ def work_items(status: str = typer.Option(None, help="Фильтр по стат
                     if proj:
                         proj_prio = proj.get("priority", "")
         enriched.append((it, proj_prio))
-    # Сортировка: сначала по приоритету проекта (critical → low), потом по приоритету WorkItem
-    enriched.sort(key=lambda x: (prio_order.get(x[1], 9), prio_order.get(x[0].get("priority"), 9), x[0]["id"]))
+    # Сортировка: приоритет проекта → приоритет WorkItem → наличие незакрытых зависимостей (готовые выше)
+    def _has_open_deps(it):
+        deps = it.get("depends_on") or []
+        if not deps:
+            return 0
+        rows = g.conn.execute(
+            "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'",
+            (deps,)
+        ).fetchall()
+        done_ids = {r["id"] for r in rows}
+        return 0 if set(deps) <= done_ids else 1
+    enriched.sort(key=lambda x: (
+        prio_order.get(x[1], 9),
+        prio_order.get(x[0].get("priority"), 9),
+        _has_open_deps(x[0]),
+        x[0]["id"],
+    ))
     for it, proj_prio in enriched:
         deps = it.get("depends_on") or []
         deps_str = f" deps:{','.join(map(str, deps))}" if deps else ""
@@ -1145,6 +1160,45 @@ def project_tree(project_id: int = typer.Argument(..., help="ID проекта")
                     typer.echo(f"{indent}  WorkItem #{w['id']}: {w['title']}  [{w['status']}]{deps_str}")
                 print_tasks(t["id"], indent + "    ")
         print_tasks(None, "    ")
+
+
+
+@app.command("recurring-run")
+def recurring_run(limit: int = typer.Option(50, help="Максимум Recurring Task для обработки")):
+    """Породить WorkItem из активных Recurring Task (ручной запуск)."""
+    from copilot1c.projects import run_recurring
+
+    with _connect() as g:
+        created = run_recurring(g.conn, limit=limit)
+    if not created:
+        typer.echo("Новых WorkItem не создано")
+        return
+    typer.echo(f"Создано WorkItem: {len(created)}")
+    for it in created:
+        typer.echo(f"  #{it['id']}  {it['title']}")
+
+
+@app.command("issue-to-work-item")
+def issue_to_work_item(issue_id: int = typer.Argument(..., help="ID обращения"),
+                       title: str = typer.Argument(None, help="Заголовок WorkItem (если не указан — берётся из обращения)"),
+                       description: str = typer.Argument(None, help="Инструкция (если не указана — краткое описание)")):
+    """Создать WorkItem по обращению (source_type=issue)."""
+    from copilot1c.projects import create_work_item
+
+    with _connect() as g:
+        # получить обращение
+        row = g.conn.execute("SELECT id, title, description FROM issues WHERE id = %s", (issue_id,)).fetchone()
+        if row is None:
+            typer.echo(f"Обращение #{issue_id} не найдено", err=True)
+            raise typer.Exit(1)
+        w_title = title or f"[issue] {row['title'] or 'без названия'}"
+        w_desc = description or (row.get("description") or f"Обращение #{issue_id}")
+        item = create_work_item(
+            g.conn, w_title, w_desc,
+            priority="medium", created_by="operator",
+            source_type="issue", source_id=str(issue_id),
+        )
+    typer.echo(f"Создан WorkItem #{item['id']}: {item['title']} (из обращения #{issue_id})")
 
 
 if __name__ == "__main__":
