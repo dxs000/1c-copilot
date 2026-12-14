@@ -415,7 +415,9 @@ def work_items(status: str = typer.Option(None, help="Фильтр по стат
     # Сортировка: сначала по приоритету проекта (critical → low), потом по приоритету WorkItem
     enriched.sort(key=lambda x: (prio_order.get(x[1], 9), prio_order.get(x[0].get("priority"), 9), x[0]["id"]))
     for it, proj_prio in enriched:
-        typer.echo(f"{it['id']:>4}  {it['status']:<12}  {it['priority']:<8}  {proj_prio:<8}  {it['title']}")
+        deps = it.get("depends_on") or []
+        deps_str = f" deps:{','.join(map(str, deps))}" if deps else ""
+        typer.echo(f"{it['id']:>4}  {it['status']:<12}  {it['priority']:<8}  {proj_prio:<8}  {it['title']}{deps_str}")
     typer.echo(f"Всего: {len(items)}", err=True)
 
 
@@ -539,6 +541,9 @@ def work_item(item_id: int = typer.Argument(..., help="ID WorkItem")):
         typer.echo(f"\nРезультат:\n{item['result']}")
     if item.get("notes"):
         typer.echo(f"\nЗаметки:\n{item['notes']}")
+    deps = item.get("depends_on") or []
+    if deps:
+        typer.echo(f"Зависит от: {', '.join(map(str, deps))}")
     if item.get("parent_task_id"):
         typer.echo(f"\nParent task: {item['parent_task_id']}")
         # Показать приоритет родительского проекта, если есть цепочка
