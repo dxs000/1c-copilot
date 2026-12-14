@@ -138,6 +138,10 @@ TOOLS = [
     _fn("list_recurring_tasks", "Список RecurringTask (только чтение). Можно фильтровать по статусу.",
         {"status": {"type": "string", "description": "active / paused / done"},
          "limit": {"type": "integer", "description": "максимум записей, по умолчанию 30"}}, []),
+    _fn("update_work_item_status", "Сменить статус WorkItem. При переходе в done автоматически разблокирует зависимые WorkItem, у которых все depends_on стали done.",
+        {"work_item_id": {"type": "integer", "description": "ID WorkItem"},
+         "status": {"type": "string", "description": "ready / in_progress / done / blocked"}},
+        ["work_item_id", "status"]),
 ]
 
 
@@ -364,10 +368,23 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
             "created_by": it.get("created_by"),
         } for it in items[:limit]]
 
+    def update_work_item_status(work_item_id: int, status: str):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import update_work_item_status as _update
+        item = _update(ctx.store.conn, work_item_id, status)
+        if item is None:
+            return {"error": f"WorkItem #{work_item_id} не найден"}
+        return {
+            "id": item["id"],
+            "title": item["title"],
+            "status": item["status"],
+            "unblocked": item.get("_unblocked") or [],
+        }
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
-                                     list_epics, list_research_tasks, list_recurring_tasks)}
+                                     list_epics, list_research_tasks, list_recurring_tasks, update_work_item_status)}
 
 
 @dataclass
@@ -385,7 +402,8 @@ def available_tools(ctx: ToolContext) -> list[dict]:
     if ctx.store is None:
         unavailable |= {"graph_query", "sql", "get_issue", "search_issues", "get_thread",
                         "list_work_items", "list_projects", "list_tasks",
-                        "list_epics", "list_research_tasks", "list_recurring_tasks"}
+                        "list_epics", "list_research_tasks", "list_recurring_tasks",
+                        "update_work_item_status"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
