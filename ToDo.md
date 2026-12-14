@@ -193,16 +193,19 @@ Project
 
 Сделано:
 - Схема данных в `graph/schema.sql`: таблицы `projects`, `epics`, `tasks` (Task/Subtask), `work_items`, `research_tasks`, `recurring_tasks` (с полями priority/result где нужно).
+- Поле `depends_on integer[] DEFAULT '{}'` в `work_items` (схема + безопасный ALTER).
 - CRUD-функции в `src/copilot1c/projects.py` (создание, список, get, смена статуса/приоритета, запись result/notes).
-- CLI-команды для WorkItem: `work-items` (список с сортировкой по приоритету проекта и WorkItem), `work-item-create`, `work-item-status`, `work-item-result`, `work-item-parent`, `work-item-priority`.
+- CLI-команды для WorkItem: `work-items` (список с сортировкой и отображением deps), `work-item` (карточка с depends_on), `work-item-create`, `work-item-status`, `work-item-result`, `work-item-parent`, `work-item-priority`, `work-item-deps` (установка/очистка), `work-item-ready` (проверка, что все зависимости done).
+- Read-only инструменты агента: `list_work_items` (включая depends_on), `list_projects`, `list_tasks`, `list_epics`, `list_research_tasks`, `list_recurring_tasks`.
 
-Не сделано: инструменты агента, зависимости, приоритизация для секретаря, обработка обращений → WorkItem, Recurring-логика, UI и остальное из списка ниже.
+Не сделано: автоматическая разблокировка по зависимостям, приоритизация для секретаря, обработка обращений → WorkItem, Recurring-логика, UI и остальное из списка ниже.
 
 ## Следующие шаги
 
 - [x] Схема данных (Project, Epic, Task, Subtask, WorkItem, Research Task, Recurring Task) — таблицы в `graph/schema.sql` + CRUD в `projects.py`
-- [ ] Явные зависимости (`depends_on`) и автоматическая разблокировка
-- [ ] Инструменты агента: создание/обновление узлов иерархии, декомпозиция, создание WorkItem и Research Task, эскалация
+- [x] Поле `depends_on` в `work_items` + CLI (`work-item-deps`, `work-item-ready`) + отображение в списке/карточке + в агентском `list_work_items`
+- [ ] Автоматическая разблокировка зависимых WorkItem при переходе зависимости в `done`
+- [ ] Инструменты агента: создание/обновление узлов иерархии, декомпозиция, создание WorkItem и Research Task, эскалация (read-only list_* уже есть)
 - [ ] Обработка обращений → WorkItem / Research Task / Project
 - [ ] Приоритизация очереди и формирование загрузки для секретаря
 - [ ] Режимы Focus / Plan в секретаре
