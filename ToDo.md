@@ -189,9 +189,18 @@ Project
 - При существенной правке оператором показывать дифф («ИИ предложил X, ты изменил на Y»)
 - Полезно для доверия и для последующего улучшения агента
 
+## Текущее состояние (на 14.12.2026)
+
+Сделано:
+- Схема данных в `graph/schema.sql`: таблицы `projects`, `epics`, `tasks` (Task/Subtask), `work_items`, `research_tasks`, `recurring_tasks` (с полями priority/result где нужно).
+- CRUD-функции в `src/copilot1c/projects.py` (создание, список, get, смена статуса/приоритета, запись result/notes).
+- CLI-команды для WorkItem: `work-items` (список с сортировкой по приоритету проекта и WorkItem), `work-item-create`, `work-item-status`, `work-item-result`, `work-item-parent`, `work-item-priority`.
+
+Не сделано: инструменты агента, зависимости, приоритизация для секретаря, обработка обращений → WorkItem, Recurring-логика, UI и остальное из списка ниже.
+
 ## Следующие шаги
 
-- [ ] Схема данных (Project, Epic, Task, Subtask, WorkItem, Research Task, Recurring Task) — в существующий graph или отдельные таблицы
+- [x] Схема данных (Project, Epic, Task, Subtask, WorkItem, Research Task, Recurring Task) — таблицы в `graph/schema.sql` + CRUD в `projects.py`
 - [ ] Явные зависимости (`depends_on`) и автоматическая разблокировка
 - [ ] Инструменты агента: создание/обновление узлов иерархии, декомпозиция, создание WorkItem и Research Task, эскалация
 - [ ] Обработка обращений → WorkItem / Research Task / Project
@@ -200,7 +209,7 @@ Project
 - [ ] Настраиваемые веса приоритизации
 - [ ] Накопление фактов об инфраструктуре и приложениях
 - [ ] Шаблонные Research Task для инфраструктуры
-- [ ] Recurring Task: схема, расписание, порождение WorkItem
+- [ ] Recurring Task: схема есть, нужна логика расписания и порождение WorkItem
 - [ ] ИИ предлагает типовые Recurring Task при появлении новой инфраструктуры (в т.ч. обнаруженной через Research Task)
 - [ ] Обратная связь от результатов выполнения в базу знаний и метрики
 - [ ] История изменений и дифф декомпозиции
