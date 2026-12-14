@@ -188,6 +188,10 @@ TOOLS = [
          "title": {"type": "string", "description": "Заголовок (опционально, иначе из обращения)"},
          "description": {"type": "string", "description": "Инструкция (опционально)"}},
         ["issue_id"]),
+    _fn("focus", "Показать следующие 1–2 готовых WorkItem (с учётом приоритета и зависимостей). Только чтение.",
+        {"n": {"type": "integer", "description": "Сколько показать (по умолчанию 2)"}}, []),
+    _fn("plan", "Показать загрузку на сессию (следующие N готовых WorkItem). Только чтение.",
+        {"n": {"type": "integer", "description": "Сколько показать (по умолчанию 8)"}}, []),
 ]
 
 
@@ -546,13 +550,52 @@ def make_handlers(ctx: ToolContext) -> dict[str, Callable[..., Any]]:
             "source_issue_id": issue_id,
         }
 
+    def focus(n: int = 2):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import list_work_items
+        items = list_work_items(ctx.store.conn, status="ready", limit=100)
+        ready = []
+        for it in items:
+            deps = it.get("depends_on") or []
+            if not deps:
+                ready.append(it)
+                continue
+            rows = ctx.store.conn.execute(
+                "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'", (deps,)
+            ).fetchall()
+            if set(deps) <= {r["id"] for r in rows}:
+                ready.append(it)
+        prio = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        ready.sort(key=lambda x: (prio.get(x.get("priority"), 9), x["id"]))
+        return [{"id": it["id"], "title": it["title"], "priority": it["priority"]} for it in ready[:n]]
+
+    def plan(n: int = 8):
+        assert ctx.store, "PostgreSQL недоступен"
+        from copilot1c.projects import list_work_items
+        items = list_work_items(ctx.store.conn, status="ready", limit=200)
+        ready = []
+        for it in items:
+            deps = it.get("depends_on") or []
+            if not deps:
+                ready.append(it)
+                continue
+            rows = ctx.store.conn.execute(
+                "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'", (deps,)
+            ).fetchall()
+            if set(deps) <= {r["id"] for r in rows}:
+                ready.append(it)
+        prio = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        ready.sort(key=lambda x: (prio.get(x.get("priority"), 9), x["id"]))
+        return [{"id": it["id"], "title": it["title"], "priority": it["priority"]} for it in ready[:n]]
+
     return {f.__name__: f for f in (search_docs, search_code, graph_query, get_module, diff_versions, sql,
                                      get_issue, search_issues, get_thread, web_search, read_page, prepare_escalation,
                                      build_and_check, list_work_items, list_projects, list_tasks,
                                      list_epics, list_research_tasks, list_recurring_tasks,
                                      update_work_item_status, create_work_item, create_research_task,
                                      create_project, create_epic, create_task,
-                                     create_recurring_task, work_item_ready, issue_to_work_item)}
+                                     create_recurring_task, work_item_ready, issue_to_work_item,
+                                     focus, plan)}
 
 
 @dataclass
@@ -573,7 +616,8 @@ def available_tools(ctx: ToolContext) -> list[dict]:
                         "list_epics", "list_research_tasks", "list_recurring_tasks",
                         "update_work_item_status", "create_work_item", "create_research_task",
                         "create_project", "create_epic", "create_task",
-                        "create_recurring_task", "work_item_ready", "issue_to_work_item"}
+                        "create_recurring_task", "work_item_ready", "issue_to_work_item",
+                        "focus", "plan"}
     s = ctx.settings
     if not (getattr(s, "web_search", False) and s.yc_api_key and s.yc_folder_id):
         unavailable |= {"web_search", "read_page"}
