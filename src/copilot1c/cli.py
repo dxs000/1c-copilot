@@ -553,6 +553,39 @@ def work_item_deps(item_id: int = typer.Argument(..., help="ID WorkItem"),
         typer.echo(f"WorkItem #{item_id}: depends_on очищен")
 
 
+@app.command("work-item-ready")
+def work_item_ready(item_id: int = typer.Argument(..., help="ID WorkItem")):
+    """Проверить, можно ли брать WorkItem в работу (все depends_on в статусе done). Только чтение."""
+    from copilot1c.projects import get_work_item
+
+    with _connect() as g:
+        item = get_work_item(g.conn, item_id)
+        if item is None:
+            typer.echo(f"WorkItem #{item_id} не найден", err=True)
+            raise typer.Exit(1)
+        deps = item.get("depends_on") or []
+        if not deps:
+            typer.echo(f"WorkItem #{item_id}: можно брать (нет зависимостей)")
+            return
+        # проверить статусы зависимостей
+        rows = g.conn.execute(
+            "SELECT id, status FROM work_items WHERE id = ANY(%s)",
+            (deps,)
+        ).fetchall()
+        by_id = {r["id"]: r["status"] for r in rows}
+        not_done = [str(d) for d in deps if by_id.get(d) != "done"]
+        missing = [str(d) for d in deps if d not in by_id]
+        if not_done or missing:
+            parts = []
+            if not_done:
+                parts.append(f"не done: {', '.join(not_done)}")
+            if missing:
+                parts.append(f"не найдены: {', '.join(missing)}")
+            typer.echo(f"WorkItem #{item_id}: нельзя ({'; '.join(parts)})")
+        else:
+            typer.echo(f"WorkItem #{item_id}: можно брать (все зависимости done)")
+
+
 @app.command("work-item")
 def work_item(item_id: int = typer.Argument(..., help="ID WorkItem")):
     """Показать карточку WorkItem."""
