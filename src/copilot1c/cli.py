@@ -1201,5 +1201,103 @@ def issue_to_work_item(issue_id: int = typer.Argument(..., help="ID обраще
     typer.echo(f"Создан WorkItem #{item['id']}: {item['title']} (из обращения #{issue_id})")
 
 
+
+@app.command("focus")
+def focus(n: int = typer.Option(2, help="Сколько следующих WorkItem показать")):
+    """Показать 1–2 следующих готовых WorkItem (с учётом приоритета и зависимостей). Только чтение."""
+    from copilot1c.projects import list_work_items
+
+    with _connect() as g:
+        items = list_work_items(g.conn, status="ready", limit=100)
+        # отфильтровать те, у которых есть незакрытые deps
+        ready = []
+        for it in items:
+            deps = it.get("depends_on") or []
+            if not deps:
+                ready.append(it)
+                continue
+            rows = g.conn.execute(
+                "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'", (deps,)
+            ).fetchall()
+            if set(deps) <= {r["id"] for r in rows}:
+                ready.append(it)
+        # простая сортировка по приоритету
+        prio = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        ready.sort(key=lambda x: (prio.get(x.get("priority"), 9), x["id"]))
+        top = ready[:n]
+    if not top:
+        typer.echo("Нет готовых WorkItem")
+        return
+    typer.echo(f"Focus (следующие {len(top)}):")
+    for it in top:
+        typer.echo(f"  #{it['id']}  [{it['priority']}]  {it['title']}")
+
+
+@app.command("plan")
+def plan(n: int = typer.Option(8, help="Сколько WorkItem показать на сессию")):
+    """Показать загрузку на сессию (следующие N готовых WorkItem). Только чтение."""
+    from copilot1c.projects import list_work_items
+
+    with _connect() as g:
+        items = list_work_items(g.conn, status="ready", limit=200)
+        ready = []
+        for it in items:
+            deps = it.get("depends_on") or []
+            if not deps:
+                ready.append(it)
+                continue
+            rows = g.conn.execute(
+                "SELECT id FROM work_items WHERE id = ANY(%s) AND status = 'done'", (deps,)
+            ).fetchall()
+            if set(deps) <= {r["id"] for r in rows}:
+                ready.append(it)
+        prio = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        ready.sort(key=lambda x: (prio.get(x.get("priority"), 9), x["id"]))
+        top = ready[:n]
+    if not top:
+        typer.echo("Нет готовых WorkItem")
+        return
+    typer.echo(f"Plan (следующие {len(top)}):")
+    for i, it in enumerate(top, 1):
+        typer.echo(f"  {i:>2}. #{it['id']}  [{it['priority']}]  {it['title']}")
+
+
+@app.command("work-items-stats")
+def work_items_stats():
+    """Статистика по WorkItem: сколько закрыто за сегодня/неделю, сколько в blocked. Только чтение."""
+    with _connect() as g:
+        rows = g.conn.execute(
+            """SELECT
+                 count(*) FILTER (WHERE status = 'done' AND updated_at > now() - interval '1 day') AS done_today,
+                 count(*) FILTER (WHERE status = 'done' AND updated_at > now() - interval '7 days') AS done_week,
+                 count(*) FILTER (WHERE status = 'blocked') AS blocked,
+                 count(*) FILTER (WHERE status = 'ready') AS ready,
+                 count(*) FILTER (WHERE status = 'in_progress') AS in_progress,
+                 count(*) AS total
+               FROM work_items"""
+        ).fetchone()
+    if not rows:
+        typer.echo("Нет данных")
+        return
+    typer.echo(f"Всего: {rows['total']}")
+    typer.echo(f"  ready: {rows['ready']}   in_progress: {rows['in_progress']}   blocked: {rows['blocked']}")
+    typer.echo(f"  done за сегодня: {rows['done_today']}   за неделю: {rows['done_week']}")
+
+
+@app.command("infra-research")
+def infra_research():
+    """Создать типовые Research Task по инфраструктуре (если ещё не существуют)."""
+    from copilot1c.projects import create_infra_research_templates
+
+    with _connect() as g:
+        created = create_infra_research_templates(g.conn, created_by="operator")
+    if not created:
+        typer.echo("Новых Research Task не создано (уже существуют)")
+        return
+    typer.echo(f"Создано Research Task: {len(created)}")
+    for it in created:
+        typer.echo(f"  #{it['id']}  {it['title']}")
+
+
 if __name__ == "__main__":
     app()
