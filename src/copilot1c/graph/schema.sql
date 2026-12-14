@@ -452,6 +452,13 @@ CREATE TABLE IF NOT EXISTS work_items (
 CREATE INDEX IF NOT EXISTS work_items_status_idx ON work_items (status, priority);
 CREATE INDEX IF NOT EXISTS work_items_parent_idx ON work_items (parent_task_id);
 
+-- 14.12.2026: depends_on — массив id WorkItem, от которых зависит данный (пока только поле, без логики)
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'work_items' AND column_name = 'depends_on') THEN
+        ALTER TABLE work_items ADD COLUMN depends_on integer[] NOT NULL DEFAULT '{}';
+    END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS research_tasks (
     id          bigserial PRIMARY KEY,
     parent_id   bigint,
