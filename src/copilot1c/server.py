@@ -1342,4 +1342,23 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         finally:
             g.close()
 
+    @app.get("/work-items/{item_id}")
+    def work_item_detail(item_id: int) -> dict[str, Any]:
+        """Карточка одного WorkItem."""
+        from copilot1c.graph.store import try_connect
+        from copilot1c.projects import get_work_item
+
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            item = get_work_item(g.conn, item_id)
+            if item is None:
+                raise HTTPException(404, "WorkItem не найден")
+            # чистим служебные поля
+            clean = {k: v for k, v in item.items() if not k.startswith("_")}
+            return clean
+        finally:
+            g.close()
+
     return app
