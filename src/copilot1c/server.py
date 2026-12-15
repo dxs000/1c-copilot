@@ -62,6 +62,7 @@
   GET  /secretary/books?person= — книги с прогрессом (страница, %, за 7 дней, последнее чтение);
   GET  /secretary/books/{id}?person= — история чтения книги (дата и время по месту, страница, прирост).
   Таймер — поток демона (secretary/timer.py), запускается с serve.
+  GET  /work-items/queue?mode=focus|plan&limit= — приоритизированная очередь WorkItem (score + reasons).
 """
 
 from __future__ import annotations
@@ -1304,6 +1305,40 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
             if res is None:
                 raise HTTPException(404, "Книга не найдена")
             return res
+        finally:
+            g.close()
+
+    # ---------- очередь WorkItem ----------
+
+    @app.get("/work-items/queue")
+    def work_items_queue(mode: str = "plan", limit: int = 10) -> dict[str, Any]:
+        """Приоритизированная очередь WorkItem (focus / plan)."""
+        from copilot1c.graph.store import try_connect
+        from copilot1c.prioritization import prioritized_queue
+
+        if mode not in ("focus", "plan"):
+            mode = "plan"
+        limit = max(1, min(limit, 50))
+
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            items = prioritized_queue(g.conn, mode=mode, limit=limit)
+            # убираем внутренние поля для ответа
+            clean = []
+            for it in items:
+                clean.append({
+                    "id": it.get("id"),
+                    "title": it.get("title"),
+                    "status": it.get("status"),
+                    "priority": it.get("priority"),
+                    "source_type": it.get("source_type"),
+                    "score": it.get("_score"),
+                    "reasons": it.get("_reasons"),
+                    "parent_task_id": it.get("parent_task_id"),
+                })
+            return {"mode": mode, "count": len(clean), "items": clean}
         finally:
             g.close()
 
