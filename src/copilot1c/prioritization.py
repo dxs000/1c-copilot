@@ -35,6 +35,21 @@ DEFAULT_WEIGHTS = {
 }
 
 
+def get_weights(settings=None) -> dict[str, float]:
+    """Веса из настроек (или дефолты)."""
+    if settings is None:
+        from copilot1c.config import get_settings
+        settings = get_settings()
+    return {
+        "source_mult": settings.priority_source_mult,
+        "in_progress": settings.priority_in_progress,
+        "age_per_day": settings.priority_age_per_day,
+        "age_max": settings.priority_age_max,
+        "unlock": settings.priority_unlock,
+        "project_priority": settings.priority_project,
+    }
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -43,7 +58,9 @@ def score_work_item(item: dict[str, Any], now: datetime | None = None,
                     weights: dict[str, float] | None = None) -> dict[str, Any]:
     """Считает score для одного WorkItem. Возвращает item + score + reasons."""
     now = now or _now()
-    w = {**DEFAULT_WEIGHTS, **(weights or {})}
+    if weights is None:
+        weights = get_weights()
+    w = {**DEFAULT_WEIGHTS, **weights}
 
     score = float(PRIORITY_SCORES.get(item.get("priority", "medium"), 40))
     reasons = [f"приоритет {item.get('priority', 'medium')} ({score})"]
@@ -99,6 +116,8 @@ def prioritized_queue(conn, mode: str = "plan", limit: int = 10,
     mode: "focus" — первые 1-2, "plan" — больше.
     ready_only: только ready + in_progress, у которых все depends_on закрыты.
     """
+    if weights is None:
+        weights = get_weights()
     from psycopg.rows import dict_row
 
     now = _now()

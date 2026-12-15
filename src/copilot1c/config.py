@@ -86,6 +86,14 @@ class Settings(BaseSettings):
     # Префиксы доработок интегратора: по ним отделяются нетиповые объекты
     custom_prefixes: tuple[str, ...] = ("КС_", "(КС)")
 
+    # Веса приоритизации очереди WorkItem (можно переопределить в .env)
+    priority_source_mult: float = 1.0
+    priority_in_progress: float = 30.0
+    priority_age_per_day: float = 2.0
+    priority_age_max: float = 40.0
+    priority_unlock: float = 15.0
+    priority_project: float = 10.0
+
     @field_validator("ai_auth", mode="before")
     @classmethod
     def _auth_scheme(cls, v):
