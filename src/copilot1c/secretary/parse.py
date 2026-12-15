@@ -252,6 +252,20 @@ _HISTORY = re.compile(r"где\s+я\s+был\w*|истори\w*\s+(?:поезд�
                       r"куда\s+я\s+(?:еду|собираюсь)|план\w*\s+поездок", re.IGNORECASE)
 _HELP = re.compile(r"^\s*(?:помощь|help|что\s+ты\s+умеешь|\?)\s*$", re.IGNORECASE)
 
+# Очередь WorkItem
+_QUEUE = re.compile(
+    r"(?:покажи\s+)?(?:очередь|work.?items?|tasks?|задач[аи]|загрузк[ауи])",
+    re.IGNORECASE,
+)
+_FOCUS = re.compile(
+    r"(?:только\s+)?(?:текущ(?:ую|ие)|сейчас|focus|фокус|следующ(?:ую|ие)\s+(?:задач[уи]|work))",
+    re.IGNORECASE,
+)
+_PLAN = re.compile(
+    r"(?:покажи\s+)?(?:план|на\s+сессию|загрузк[ауи]\s+на)",
+    re.IGNORECASE,
+)
+
 
 _SKY_TARGET = {"stars": re.compile(r"звёзд\w*|звезд\w*", re.IGNORECASE),
                "planets": re.compile(r"планет\w*", re.IGNORECASE),
@@ -295,6 +309,11 @@ def parse(text: str, today: date) -> list[Command]:
         return [Command("cancel_trip")]
     if _STATUS.search(t) and parse_duration(t) is None and parse_until(t) is None:
         return [Command("status")]  # «сколько я уже работаю» — вопрос, а не новая сессия
+    if _FOCUS.search(t):
+        return [Command("queue", notes=["focus"])]
+    if _PLAN.search(t) or _QUEUE.search(t):
+        mode = "plan" if _PLAN.search(t) else "queue"
+        return [Command("queue", notes=[mode])]
     out: list[Command] = []
     place = find_place(t)
     if place:

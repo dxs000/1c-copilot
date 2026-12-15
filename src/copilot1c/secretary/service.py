@@ -27,6 +27,7 @@ HELP = ("Я веду ваш распорядок.\n"
         "• Место: «я в Варшаве», «завтра еду в Лондон», «вернулся в Варшаву», «не еду» (отменить поездку), "
         "«где я был».\n"
         "• Сессии: «работаем час», «работаю до 18:00», «перерыв 15 минут», «сколько осталось», «стоп».\n"
+        "• Очередь задач: «покажи план», «только текущую», «очередь», «focus».\n"
         "• «Где я» — место, местное время и погода сейчас.\n"
         "• Книги: «зарегистрируй книгу Л.Н. Толстой „Война и мир“», «читаю книгу № 1, страница 70», «в книге 1 "
         "всего 1300 страниц», «дочитал книгу 1», «отложил книгу 2», «мои книги».\n"
@@ -151,6 +152,28 @@ class Secretary:
 
     def _do_help(self, person, cmd, said):
         return HELP, {"action": "help"}
+
+    def _do_queue(self, person: str, cmd: Command, said: str) -> tuple[str, dict]:
+        """Показать приоритизированную очередь WorkItem (focus / plan)."""
+        from copilot1c.prioritization import prioritized_queue, format_queue
+        from copilot1c.graph.store import try_connect
+
+        mode = (cmd.notes or ["plan"])[0]
+        if mode not in ("focus", "plan"):
+            mode = "plan"
+        limit = 2 if mode == "focus" else 8
+
+        g = try_connect(self.s)
+        if g is None:
+            return "База недоступна — не могу показать очередь.", {"action": "queue", "error": "no_db"}
+
+        try:
+            with g:
+                items = prioritized_queue(g.conn, mode=mode, limit=limit)
+            reply = format_queue(items, mode=mode)
+            return reply, {"action": "queue", "mode": mode, "count": len(items)}
+        except Exception as exc:  # noqa: BLE001
+            return f"Не удалось получить очередь: {exc}", {"action": "queue", "error": str(exc)}
 
     def _do_place(self, person: str, cmd: Command, said: str) -> tuple[str, dict]:
         try:
