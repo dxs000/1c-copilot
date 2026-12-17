@@ -660,6 +660,28 @@ class Secretary:
                 out.append(row)
         return out
 
+
+    def start_work_for_item(self, person: str, minutes: int, work_item_id: int, said: str = "") -> tuple[str, dict]:
+        """Запустить рабочую сессию, привязанную к WorkItem."""
+        from datetime import timedelta
+        now = self.now()
+        ends = now + timedelta(minutes=minutes)
+        text_said = said or f"работа над WorkItem #{work_item_id}"
+        new, replaced = self.store.start(person, "work", minutes, now, ends, text_said, work_item_id=work_item_id)
+        # также перевести WorkItem в in_progress, если он ещё не done
+        try:
+            from copilot1c.projects import get_work_item, update_work_item_status
+            item = get_work_item(self.store.conn, work_item_id)
+            if item and item.get("status") in ("ready", "blocked"):
+                update_work_item_status(self.store.conn, work_item_id, "in_progress")
+        except Exception:
+            pass  # не ломаем запуск сессии
+        reply = f"Начал работу над WorkItem #{work_item_id} на {minutes} мин."
+        if replaced:
+            reply += f" Предыдущая сессия остановлена."
+        return reply, {"action": "work", "ok": True, "session": _session_out(new, now), "work_item_id": work_item_id}
+
+
     # ---------- состояние для веба ----------
 
     def state(self, person: str) -> dict[str, Any]:
@@ -701,7 +723,8 @@ def _place_out(p: dict) -> dict:
 
 def _session_out(r: dict, now: datetime) -> dict:
     return {"id": r["id"], "kind": r["kind"], "minutes": r["minutes"], "started_at": _iso(r["started_at"]),
-            "ends_at": _iso(r["ends_at"]), "remaining_s": max(0, int((r["ends_at"] - now).total_seconds()))}
+            "ends_at": _iso(r["ends_at"]), "remaining_s": max(0, int((r["ends_at"] - now).total_seconds())),
+            "work_item_id": r.get("work_item_id")}
 
 
 def _valid(tz: str | None) -> bool:

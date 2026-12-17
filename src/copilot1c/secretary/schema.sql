@@ -131,3 +131,10 @@ CREATE TABLE IF NOT EXISTS sec_settings (
     stars       boolean NOT NULL DEFAULT true,
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- 17.12.2026: привязка рабочей сессии к WorkItem
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'sec_sessions' AND column_name = 'work_item_id') THEN
+        ALTER TABLE sec_sessions ADD COLUMN work_item_id bigint;
+    END IF;
+END $$;

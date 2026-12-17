@@ -1419,4 +1419,28 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         finally:
             g.close()
 
+
+    @app.post("/secretary/start-work")
+    def secretary_start_work(body: dict[str, Any]) -> dict[str, Any]:
+        """Запустить рабочую сессию, привязанную к WorkItem."""
+        from copilot1c.secretary.service import Secretary
+        from copilot1c.graph.store import try_connect
+
+        person = (body.get("person") or "").strip()
+        minutes = int(body.get("minutes") or 20)
+        work_item_id = body.get("work_item_id")
+        if not work_item_id:
+            raise HTTPException(400, "work_item_id обязателен")
+        minutes = max(5, min(minutes, 180))
+
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            sec = Secretary(g.conn, s)
+            reply, data = sec.start_work_for_item(person, minutes, int(work_item_id), body.get("said") or "")
+            return {"reply": reply, **data}
+        finally:
+            g.close()
+
     return app

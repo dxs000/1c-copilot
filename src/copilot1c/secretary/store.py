@@ -100,13 +100,13 @@ class SecretaryStore:
                             ORDER BY started_at DESC LIMIT 1""", (person,))
 
     def start(self, person: str, kind: str, minutes: int, started_at: datetime, ends_at: datetime,
-              said: str) -> tuple[dict, dict | None]:
+              said: str, work_item_id: int | None = None) -> tuple[dict, dict | None]:
         """Новая сессия; идущая (если была) — replaced. (новая, заменённая)."""
         replaced = self._one("""UPDATE sec_sessions SET status = 'replaced', finished_at = %s
                                 WHERE person = %s AND status = 'running' RETURNING *""", (started_at, person))
-        new = self._one("""INSERT INTO sec_sessions (person, kind, minutes, started_at, ends_at, said)
-                           VALUES (%s,%s,%s,%s,%s,%s) RETURNING *""",
-                        (person, kind, minutes, started_at, ends_at, said))
+        new = self._one("""INSERT INTO sec_sessions (person, kind, minutes, started_at, ends_at, said, work_item_id)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                        (person, kind, minutes, started_at, ends_at, said, work_item_id))
         return new, replaced
 
     def stop(self, person: str, at: datetime) -> dict | None:
