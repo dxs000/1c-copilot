@@ -1344,7 +1344,7 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
 
     @app.get("/work-items/{item_id}")
     def work_item_detail(item_id: int) -> dict[str, Any]:
-        """Карточка одного WorkItem (с родительской задачей, если есть)."""
+        """Карточка одного WorkItem (с родительской задачей и зависимостями)."""
         from copilot1c.graph.store import try_connect
         from copilot1c.projects import get_work_item, get_task
 
@@ -1368,6 +1368,22 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
                         "status": parent.get("status"),
                         "description": parent.get("description"),
                     }
+            # зависимости с названиями
+            dep_ids = item.get("depends_on") or []
+            if dep_ids:
+                deps = []
+                for did in dep_ids:
+                    d = get_work_item(g.conn, did)
+                    if d:
+                        deps.append({
+                            "id": d["id"],
+                            "title": d.get("title") or f"WorkItem #{d['id']}",
+                            "status": d.get("status"),
+                            "priority": d.get("priority"),
+                        })
+                clean["depends"] = deps
+            else:
+                clean["depends"] = []
             return clean
         finally:
             g.close()
