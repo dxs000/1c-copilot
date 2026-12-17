@@ -1344,7 +1344,7 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
 
     @app.get("/work-items/{item_id}")
     def work_item_detail(item_id: int) -> dict[str, Any]:
-        """Карточка одного WorkItem (с родительской задачей и зависимостями)."""
+        """Карточка одного WorkItem (с родительской задачей, если есть)."""
         from copilot1c.graph.store import try_connect
         from copilot1c.projects import get_work_item, get_task
 
@@ -1368,22 +1368,6 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
                         "status": parent.get("status"),
                         "description": parent.get("description"),
                     }
-            # зависимости с названиями
-            dep_ids = item.get("depends_on") or []
-            if dep_ids:
-                deps = []
-                for did in dep_ids:
-                    d = get_work_item(g.conn, did)
-                    if d:
-                        deps.append({
-                            "id": d["id"],
-                            "title": d.get("title") or f"WorkItem #{d['id']}",
-                            "status": d.get("status"),
-                            "priority": d.get("priority"),
-                        })
-                clean["depends"] = deps
-            else:
-                clean["depends"] = []
             return clean
         finally:
             g.close()
@@ -1417,6 +1401,22 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         finally:
             g.close()
 
+
+
+    @app.get("/work-items/{item_id}/events")
+    def work_item_events(item_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        """История изменений WorkItem."""
+        from copilot1c.graph.store import try_connect
+        from copilot1c.projects import list_work_item_events
+
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            events = list_work_item_events(g.conn, item_id, limit=min(limit, 200))
+            return [{k: v for k, v in e.items() if not k.startswith("_")} for e in events]
+        finally:
+            g.close()
 
     @app.get("/tasks/{task_id}")
     def task_detail(task_id: int) -> dict[str, Any]:

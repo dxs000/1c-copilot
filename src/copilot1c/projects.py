@@ -632,11 +632,30 @@ def update_work_item(conn, work_item_id: int, *,
         sets.append("updated_at = now()")
         params.append(work_item_id)
         with conn.cursor(row_factory=dict_row) as cur:
+            # читаем старые значения для событий
+            cur.execute("SELECT priority, depends_on FROM work_items WHERE id = %s", (work_item_id,))
+            old_row = cur.fetchone()
             cur.execute(
                 f"UPDATE work_items SET {', '.join(sets)} WHERE id = %s RETURNING *",
                 params,
             )
             row = cur.fetchone()
+            if row and old_row:
+                if priority is not None and old_row["priority"] != priority:
+                    cur.execute(
+                        """INSERT INTO work_item_events (work_item_id, event_type, old_value, new_value, created_by)
+                           VALUES (%s, 'priority', %s, %s, 'operator')""",
+                        (work_item_id, old_row["priority"], priority),
+                    )
+                if depends_on is not None:
+                    old_deps = old_row["depends_on"] or []
+                    new_deps = [int(x) for x in depends_on if str(x).strip().isdigit()]
+                    if sorted(old_deps) != sorted(new_deps):
+                        cur.execute(
+                            """INSERT INTO work_item_events (work_item_id, event_type, old_value, new_value, created_by)
+                               VALUES (%s, 'depends', %s, %s, 'operator')""",
+                            (work_item_id, ",".join(map(str, old_deps)), ",".join(map(str, new_deps))),
+                        )
         conn.commit()
         if row is None:
             return None
