@@ -587,3 +587,55 @@ def list_work_item_events(conn, work_item_id: int, limit: int = 50) -> list[dict
         rows = cur.fetchall()
     conn.commit()
     return [dict(r) for r in rows]
+
+
+def update_work_item(conn, work_item_id: int, *,
+                     title: str | None = None,
+                     description: str | None = None,
+                     priority: str | None = None,
+                     status: str | None = None,
+                     result: str | None = None,
+                     notes: str | None = None) -> dict[str, Any] | None:
+    """Обновить поля WorkItem. Только переданные значения.
+    status обрабатывается через update_work_item_status (с разблокировкой).
+    result/notes — через set_work_item_result.
+    Остальное — прямым UPDATE.
+    """
+    # статус — отдельная логика
+    if status is not None:
+        return update_work_item_status(conn, work_item_id, status)
+
+    # result / notes
+    if result is not None or notes is not None:
+        return set_work_item_result(conn, work_item_id, result=result, notes=notes)
+
+    sets = []
+    params: list[Any] = []
+
+    if title is not None:
+        sets.append("title = %s")
+        params.append(title)
+    if description is not None:
+        sets.append("description = %s")
+        params.append(description)
+    if priority is not None:
+        allowed = {"low", "medium", "high", "critical"}
+        if priority not in allowed:
+            raise ValueError(f"Недопустимый приоритет: {priority}. Допустимо: {', '.join(sorted(allowed))}")
+        sets.append("priority = %s")
+        params.append(priority)
+
+    if not sets:
+        return get_work_item(conn, work_item_id)
+
+    sets.append("updated_at = now()")
+    params.append(work_item_id)
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"UPDATE work_items SET {', '.join(sets)} WHERE id = %s RETURNING *",
+            params,
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return dict(row) if row else None

@@ -1361,4 +1361,32 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         finally:
             g.close()
 
+
+    @app.patch("/work-items/{item_id}")
+    def work_item_patch(item_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Обновить поля WorkItem (описание, заметки, результат, статус, приоритет, заголовок)."""
+        from copilot1c.graph.store import try_connect
+        from copilot1c.projects import update_work_item
+
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            item = update_work_item(
+                g.conn,
+                item_id,
+                title=body.get("title"),
+                description=body.get("description"),
+                priority=body.get("priority"),
+                status=body.get("status"),
+                result=body.get("result"),
+                notes=body.get("notes"),
+            )
+            if item is None:
+                raise HTTPException(404, "WorkItem не найден")
+            clean = {k: v for k, v in item.items() if not k.startswith("_")}
+            return clean
+        finally:
+            g.close()
+
     return app
