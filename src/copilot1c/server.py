@@ -1344,9 +1344,9 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
 
     @app.get("/work-items/{item_id}")
     def work_item_detail(item_id: int) -> dict[str, Any]:
-        """Карточка одного WorkItem."""
+        """Карточка одного WorkItem (с родительской задачей, если есть)."""
         from copilot1c.graph.store import try_connect
-        from copilot1c.projects import get_work_item
+        from copilot1c.projects import get_work_item, get_task
 
         g = try_connect(s)
         if g is None:
@@ -1355,8 +1355,19 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
             item = get_work_item(g.conn, item_id)
             if item is None:
                 raise HTTPException(404, "WorkItem не найден")
-            # чистим служебные поля
             clean = {k: v for k, v in item.items() if not k.startswith("_")}
+            # родительская задача
+            pid = item.get("parent_task_id")
+            if pid:
+                parent = get_task(g.conn, pid)
+                if parent:
+                    clean["parent"] = {
+                        "id": parent["id"],
+                        "title": parent.get("title"),
+                        "kind": parent.get("kind"),
+                        "status": parent.get("status"),
+                        "description": parent.get("description"),
+                    }
             return clean
         finally:
             g.close()
@@ -1385,6 +1396,25 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
             if item is None:
                 raise HTTPException(404, "WorkItem не найден")
             clean = {k: v for k, v in item.items() if not k.startswith("_")}
+            return clean
+        finally:
+            g.close()
+
+
+    @app.get("/tasks/{task_id}")
+    def task_detail(task_id: int) -> dict[str, Any]:
+        """Карточка Task/Subtask."""
+        from copilot1c.graph.store import try_connect
+        from copilot1c.projects import get_task
+
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            task = get_task(g.conn, task_id)
+            if task is None:
+                raise HTTPException(404, "Задача не найдена")
+            clean = {k: v for k, v in task.items() if not k.startswith("_")}
             return clean
         finally:
             g.close()
