@@ -1403,6 +1403,43 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
 
 
 
+
+    @app.post("/issues/{issue_id}/to-work-item")
+    def issue_to_work_item(issue_id: int, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Создать WorkItem по обращению."""
+        from copilot1c.graph.store import try_connect
+        from copilot1c.projects import create_work_item
+        from copilot1c.issues import Issues
+
+        body = body or {}
+        g = try_connect(s)
+        if g is None:
+            raise HTTPException(503, "PostgreSQL недоступен")
+        try:
+            issues = Issues(g.conn, s.project)
+            issue = issues.get(issue_id)
+            if issue is None:
+                raise HTTPException(404, "Обращение не найдено")
+            title = body.get("title") or f"[ОБР-{issue_id:04d}] {issue.get('title') or 'без названия'}"
+            description = body.get("description") or (issue.get("description") or issue.get("text") or "")
+            item = create_work_item(
+                g.conn,
+                title=title,
+                description=description,
+                priority=body.get("priority") or issue.get("priority") or "medium",
+                created_by="operator",
+                source_type="issue",
+                source_id=str(issue_id),
+            )
+            return {
+                "id": item["id"],
+                "title": item["title"],
+                "status": item["status"],
+                "source_issue_id": issue_id,
+            }
+        finally:
+            g.close()
+
     @app.get("/work-items/{item_id}/events")
     def work_item_events(item_id: int, limit: int = 50) -> list[dict[str, Any]]:
         """История изменений WorkItem."""
