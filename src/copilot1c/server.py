@@ -1409,14 +1409,14 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
         """Создать WorkItem по обращению."""
         from copilot1c.graph.store import try_connect
         from copilot1c.projects import create_work_item
-        from copilot1c.issues import Issues
+        from copilot1c.issues import IssueRegistry
 
         body = body or {}
         g = try_connect(s)
         if g is None:
             raise HTTPException(503, "PostgreSQL недоступен")
         try:
-            issues = Issues(g.conn, s.project)
+            issues = IssueRegistry(g.conn, s.project)
             issue = issues.get(issue_id)
             if issue is None:
                 raise HTTPException(404, "Обращение не найдено")
