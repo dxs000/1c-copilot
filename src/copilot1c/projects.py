@@ -595,20 +595,12 @@ def update_work_item(conn, work_item_id: int, *,
                      priority: str | None = None,
                      status: str | None = None,
                      result: str | None = None,
-                     notes: str | None = None) -> dict[str, Any] | None:
+                     notes: str | None = None,
+                     depends_on: list[int] | None = None) -> dict[str, Any] | None:
     """Обновить поля WorkItem. Только переданные значения.
-    status обрабатывается через update_work_item_status (с разблокировкой).
-    result/notes — через set_work_item_result.
-    Остальное — прямым UPDATE.
+    status обрабатывается с разблокировкой зависимых.
     """
-    # статус — отдельная логика
-    if status is not None:
-        return update_work_item_status(conn, work_item_id, status)
-
-    # result / notes
-    if result is not None or notes is not None:
-        return set_work_item_result(conn, work_item_id, result=result, notes=notes)
-
+    # сначала обычные поля
     sets = []
     params: list[Any] = []
 
@@ -621,21 +613,36 @@ def update_work_item(conn, work_item_id: int, *,
     if priority is not None:
         allowed = {"low", "medium", "high", "critical"}
         if priority not in allowed:
-            raise ValueError(f"Недопустимый приоритет: {priority}. Допустимо: {', '.join(sorted(allowed))}")
+            raise ValueError(f"Недопустимый приоритет: {priority}")
         sets.append("priority = %s")
         params.append(priority)
+    if result is not None:
+        sets.append("result = %s")
+        params.append(result)
+    if notes is not None:
+        sets.append("notes = %s")
+        params.append(notes)
+    if depends_on is not None:
+        # нормализуем в список int
+        deps = [int(x) for x in depends_on if str(x).strip().isdigit()]
+        sets.append("depends_on = %s")
+        params.append(deps)
 
-    if not sets:
-        return get_work_item(conn, work_item_id)
+    if sets:
+        sets.append("updated_at = now()")
+        params.append(work_item_id)
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"UPDATE work_items SET {', '.join(sets)} WHERE id = %s RETURNING *",
+                params,
+            )
+            row = cur.fetchone()
+        conn.commit()
+        if row is None:
+            return None
 
-    sets.append("updated_at = now()")
-    params.append(work_item_id)
+    # статус отдельно (с разблокировкой)
+    if status is not None:
+        return update_work_item_status(conn, work_item_id, status)
 
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"UPDATE work_items SET {', '.join(sets)} WHERE id = %s RETURNING *",
-            params,
-        )
-        row = cur.fetchone()
-    conn.commit()
-    return dict(row) if row else None
+    return get_work_item(conn, work_item_id)

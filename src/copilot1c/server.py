@@ -1392,6 +1392,7 @@ def create_app(settings: Settings | None = None, start_worker: bool = False) -> 
                 status=body.get("status"),
                 result=body.get("result"),
                 notes=body.get("notes"),
+                depends_on=body.get("depends_on"),
             )
             if item is None:
                 raise HTTPException(404, "WorkItem не найден")
